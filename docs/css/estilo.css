@@ -328,3 +328,4 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
 .funil-taxa strong { display: block; font-size: 2rem; color: var(--marca); line-height: 1.1; }
 .funil-motivos { list-style: none; margin: .3rem 0 0; padding: 0; font-size: .92rem; }
 .funil-motivos li { display: flex; justify-content: space-between; gap: .5rem; padding: .2rem 0; border-bottom: 1px solid var(--linha); }
+.funil-caixa summary { font-size: 1.05rem; }

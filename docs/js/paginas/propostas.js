@@ -304,14 +304,18 @@ export async function paginaPropostas(el) {
   const atrasadas = aEnviar.filter((p) => p.situacao_prazo === 'Atrasada');
   const aprovadasAno = doAno.filter((p) => p.situacao === 'Aprovada');
   const vencendo = todas.filter((p) => p.situacao_validade === 'Vence em breve');
-  const funil = h('div');
+  // funil retrátil, fechado por padrão (o conteúdo muda com o filtro de ano; o aberto/fechado fica)
+  const funilTitulo = h('span'), funilCorpo = h('div');
+  const funil = h('details', { class: 'secao recolhivel funil-caixa' }, h('summary', {}, funilTitulo), funilCorpo);
   function mostrar() {
     const b = semAcento(busca.value.trim());
     const ls = todas.filter((p) => (!filtroAno.value || String(p.ano) === filtroAno.value) &&
       (!filtroSit.value || (filtroSit.value === 'a_enviar' ? A_ENVIAR.includes(p.situacao)
         : filtroSit.value === 'vencendo' ? p.situacao_validade === 'Vence em breve' : p.situacao === filtroSit.value)) &&
       (!b || semAcento([p.numero, p.titulo, p.contratante_nome, p.contratante_cpf_cnpj, p.local_denominacao, p.local_municipio, p.palavras_chave].join(' ')).includes(b)));
-    limpar(funil, funilDoAno(todas.filter((p) => !filtroAno.value || String(p.ano) === filtroAno.value), filtroAno.value || 'todos os anos'));
+    const f = funilDoAno(todas.filter((p) => !filtroAno.value || String(p.ano) === filtroAno.value));
+    limpar(funilTitulo, `Funil de propostas · ${filtroAno.value || 'todos os anos'}`, h('small', { class: 'txt-cinza' }, ` · taxa de aprovação ${f.taxa == null ? '—' : f.taxa + '%'} · clique para ${funil.open ? 'fechar' : 'ver'}`));
+    limpar(funilCorpo, f.conteudo);
     limpar(area, h('p', { class: 'contagem' }, `${ls.length} proposta(s)`),
       tabela([
         { k: 'numero', rotulo: 'Nº', ord: (p) => `${p.ano}-${String(p.sequencial).padStart(4, '0')}` },
@@ -327,6 +331,7 @@ export async function paginaPropostas(el) {
       ], ls, { aoClicar: (p) => { location.hash = `#/propostas/${p.id}`; }, vazio: 'Nenhuma proposta encontrada.' }));
   }
   [filtroSit, filtroAno].forEach((c) => { c.onchange = mostrar; }); busca.oninput = mostrar;
+  funil.addEventListener('toggle', () => { const t = funilTitulo.querySelector('small'); if (t) t.textContent = t.textContent.replace(/clique para \w+$/, `clique para ${funil.open ? 'fechar' : 'ver'}`); });
   const filtrarPor = (sit) => () => { filtroSit.value = sit; filtroAno.value = sit === 'Aprovada' ? anoAtual : ''; mostrar(); };
   limpar(el,
     h('div', { class: 'titulo-pagina' }, h('h1', {}, 'Propostas'),
@@ -343,7 +348,7 @@ export async function paginaPropostas(el) {
 }
 
 // funil: recebidas -> enviadas -> aprovadas / não aprovadas, com taxa e motivos da perda
-function funilDoAno(ls, rotuloAno) {
+function funilDoAno(ls) {
   const soma = (l) => fmtReais(l.reduce((s, p) => s + Number(p.valor || 0), 0));
   const enviadas = ls.filter((p) => p.data_envio || ['Enviada', 'Em revisão', 'Aprovada', 'Não aprovada'].includes(p.situacao));
   const aprovadas = ls.filter((p) => p.situacao === 'Aprovada');
@@ -358,7 +363,7 @@ function funilDoAno(ls, rotuloAno) {
     h('span', { class: 'funil-num' }, h('strong', {}, l.length), ` · ${soma(l)}`, extra ? h('small', { class: 'txt-cinza' }, ` ${extra}`) : null));
   const motivos = {};
   perdidas.forEach((p) => { const m = p.motivo_perda || 'Sem motivo informado'; motivos[m] = (motivos[m] || 0) + 1; });
-  return secao(`Funil de propostas · ${rotuloAno}`,
+  return { taxa, conteudo:
     h('div', { class: 'funil' },
       h('div', { class: 'funil-barras' },
         barra('Recebidas', ls, 'azul'),
@@ -371,7 +376,7 @@ function funilDoAno(ls, rotuloAno) {
           h('small', {}, decididas ? `${aprovadas.length} de ${decididas} propostas com resposta` : 'nenhuma proposta com resposta')),
         h('div', {}, h('small', {}, 'Motivos da perda'), perdidas.length
           ? h('ul', { class: 'funil-motivos' }, Object.entries(motivos).sort((a, b) => b[1] - a[1]).map(([m, n]) => h('li', {}, m, h('strong', {}, n))))
-          : h('p', { class: 'vazio' }, 'Nenhuma proposta perdida.')))));
+          : h('p', { class: 'vazio' }, 'Nenhuma proposta perdida.')))) };
 }
 
 // ================================================================== importar para a OS
