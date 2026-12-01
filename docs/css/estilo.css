@@ -329,3 +329,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
 .funil-motivos { list-style: none; margin: .3rem 0 0; padding: 0; font-size: .92rem; }
 .funil-motivos li { display: flex; justify-content: space-between; gap: .5rem; padding: .2rem 0; border-bottom: 1px solid var(--linha); }
 .funil-caixa summary { font-size: 1.05rem; }
+
+/* medições (01/12/2026) */
+.medicoes { margin-top: 1.5rem; border-top: 2px solid var(--linha); padding-top: .75rem; }
+.titulo-bloco { font-size: 1.15rem; margin: .25rem 0; color: var(--marca); }
+.linha-custo { display: grid; grid-template-columns: 1.2fr 2fr 8rem auto; gap: .4rem; align-items: center; margin: .3rem 0; }
+@media (max-width: 600px) { .linha-custo { grid-template-columns: 1fr 1fr; } }
+.previa-medicao { background: var(--marca-clara); border-radius: 8px; padding: .55rem .75rem; font-size: .95rem; }
+.acoes-linha { display: inline-flex; gap: .3rem; flex-wrap: wrap; }
+.txt-vermelho { color: #b42318; }

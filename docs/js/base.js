@@ -62,6 +62,7 @@ const CORES = {
   'Solicitada': 'laranja', 'Em elaboração': 'azul', 'Valoração': 'roxo', 'Em revisão': 'amarelo', 'Enviada': 'azul', 'Aprovada': 'verde', 'Não aprovada': 'cinza', 'Solicitação de revisão': 'amarelo',
   'Concluída fora do prazo': 'laranja', 'Vencida': 'vermelho',
   'Triunfo': 'azul', 'Cliente': 'laranja', 'Preliminar': 'roxo',
+  'A medir': 'amarelo', 'Aguardando pagamento': 'laranja', 'Paga': 'verde', 'Vigente': 'verde', 'Futuro': 'azul',
 };
 export const etiqueta = (txt, extra) => txt ? h('span', { class: `etq ${CORES[txt] || 'cinza'} ${extra || ''}` }, txt) : '';
 
@@ -181,7 +182,7 @@ export function formulario(campos, valores = {}, { aoSalvar, aoExcluir, rotuloSa
         h('label', { class: 'marcar' }, h('input', { type: 'checkbox', value: val, checked: marcados.has(String(val)) }), ' ', txt)));
     }
     else {
-      const tipos = { data: 'date', numero: 'number', dinheiro: 'number', email: 'email', url: 'url', senha: 'text' };
+      const tipos = { hora: 'time', data: 'date', numero: 'number', dinheiro: 'number', email: 'email', url: 'url', senha: 'text' };
       el = h('input', { type: tipos[c.tipo] || 'text', value: v ?? c.padrao ?? '', step: c.tipo === 'dinheiro' ? '0.01' : null });
       if (c.sugestoes) {
         const id = 'dl-' + c.k + Math.random().toString(36).slice(2, 7);
