@@ -305,3 +305,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
 .alerta.laranja { background: var(--laranja-f); color: #7a3608; }
 .proposta-aviso ul { margin: .1rem 0; padding-left: 1.2rem; width: 100%; }
 .proposta-aviso small { opacity: .8; }
+.grade-detalhe { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+.grade-detalhe > .secao { margin-bottom: 1rem; }
+@media (max-width: 900px) { .grade-detalhe { grid-template-columns: 1fr; } }
+.valor-proposta { font-size: 1.1rem; color: var(--marca); }
+.importar-proposta { background: var(--marca-clara); border-radius: 8px; padding: .6rem .8rem; margin-bottom: 1rem; }
+.situacoes select { width: auto; padding: .25rem .4rem; }

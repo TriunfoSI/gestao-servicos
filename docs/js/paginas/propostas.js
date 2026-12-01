@@ -1,31 +1,149 @@
-// Solicitações de proposta recebidas pelo formulário público (proposta.html)
-import { sb, h, limpar, q, aviso, tabela, etiqueta, fmtDataHora, abrirJanela, confirmar, botao, secao, eGestor } from '../base.js';
+// Cadastro de propostas comerciais.
+// Os pedidos do formulário público (proposta.html) já chegam como proposta "Solicitada".
+import { sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, fmtDataHora, fmtReais, abrirJanela, confirmar, botao, secao,
+  cartao, formulario, opcoesLista, opcoesEquipe, eGestor, hoje } from '../base.js';
 
 const BALDE = 'solicitacoes-proposta';
-const SITUACOES = ['Nova', 'Em análise', 'Proposta enviada', 'Arquivada'];
+export const SIT_PROPOSTA = ['Solicitada', 'Em elaboração', 'Valoração', 'Em revisão', 'Enviada', 'Aprovada', 'Não aprovada', 'Cancelada'];
+const A_ENVIAR = ['Solicitada', 'Em elaboração', 'Valoração', 'Em revisão'];
+const SIT_REVISAO = ['Em elaboração', 'Enviada', 'Aprovada', 'Solicitação de revisão', 'Não aprovada'];
+const MOTIVOS = ['Proposta Inicial', 'Alteração do valor', 'Alteração do escopo técnico', 'Alteração do dados contratante',
+  'Alteração do valor │ Alteração do escopo técnico', 'Alteração do valor │ Alteração do dados contratante',
+  'Alteração do valor │ Alteração do escopo técnico │ Alteração do dados contratante',
+  'Alteração do escopo técnico │ Alteração do dados contratante', 'Outros'];
 const GRUPOS = [['demanda', 'Documentação que gerou a demanda'], ['delimitacao', 'Delimitação da área (KMZ, mapa ou DWG)'], ['area', 'Matrícula ou outro documento da área']];
+const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
+const rev = (n) => 'REV' + String(n ?? 0).padStart(2, '0');
 const linkFormulario = () => new URL('proposta.html', location.href.split('#')[0]).href;
+const semAcento = (t) => (t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 async function copiarLink() {
   try { await navigator.clipboard.writeText(linkFormulario()); aviso('Link do formulário copiado. Cole na mensagem para o cliente.'); }
   catch { abrirJanela('Link do formulário', h('div', {}, h('p', {}, 'Copie o endereço abaixo e envie ao cliente:'), h('input', { value: linkFormulario(), readonly: true, onfocus: (e) => e.target.select() }))); }
 }
 
-// arquivos enviados pelo cliente, separados por grupo
-async function arquivosDaSolicitacao(s) {
+// prazo de envio: vermelho se atrasado, laranja se vence hoje
+function prazoEnvio(p) {
+  if (!p.prazo_envio) return '';
+  if (!A_ENVIAR.includes(p.situacao)) return h('span', { class: 'txt-cinza' }, fmtData(p.prazo_envio));
+  const cls = p.situacao_prazo === 'Atrasada' ? 'txt-vermelho' : p.situacao_prazo === 'Vence hoje' ? 'txt-amarelo' : '';
+  return h('span', { class: cls, title: p.situacao_prazo || '' }, fmtData(p.prazo_envio), p.situacao_prazo === 'Atrasada' ? ' (atrasada)' : p.situacao_prazo === 'Vence hoje' ? ' (hoje)' : '');
+}
+
+// ================================================================== formulário da proposta
+const camposProposta = () => [
+  { k: 'titulo', rotulo: 'Título da proposta', obrig: true, largura: 2 },
+  { k: 'data_solicitacao', rotulo: 'Data da solicitação', tipo: 'data', obrig: true, padrao: hoje(), ajuda: 'O prazo de envio é calculado: 3 dias úteis.' },
+  { k: 'situacao', rotulo: 'Situação', tipo: 'opcoes', opcoes: SIT_PROPOSTA, numerico: false, obrig: true, padrao: 'Solicitada' },
+  { k: 'responsavel_id', rotulo: 'Responsável', tipo: 'opcoes', opcoes: opcoesEquipe, ajuda: 'Em branco = Loretha.' },
+  { k: 'valor', rotulo: 'Valor da proposta (R$)', tipo: 'dinheiro' },
+  { k: 'categoria_id', rotulo: 'Categoria', tipo: 'opcoes', opcoes: () => opcoesLista('os_categoria') },
+  { k: 'subcategoria_id', rotulo: 'Subcategoria', tipo: 'opcoes', opcoes: () => opcoesLista('os_subcategoria') },
+  { k: 'data_envio', rotulo: 'Data de envio', tipo: 'data', ajuda: 'Preenchida sozinha ao marcar "Enviada".' },
+  { k: 'data_aceite', rotulo: 'Data do aceite', tipo: 'data' },
+  { tipo: 'info', rotulo: 'Contratante' },
+  { k: 'contratante_nome', rotulo: 'Nome / Razão social', largura: 2 },
+  { k: 'contratante_cpf_cnpj', rotulo: 'CPF / CNPJ' },
+  { k: 'contratante_telefone', rotulo: 'Telefone' },
+  { k: 'contratante_email', rotulo: 'E-mail', tipo: 'email' },
+  { k: 'contratante_endereco', rotulo: 'Endereço', largura: 2 },
+  { tipo: 'info', rotulo: 'Contato / representante' },
+  { k: 'contato_nome', rotulo: 'Nome' },
+  { k: 'contato_cargo', rotulo: 'Cargo' },
+  { k: 'contato_email', rotulo: 'E-mail', tipo: 'email' },
+  { k: 'contato_telefone', rotulo: 'Telefone / celular' },
+  { tipo: 'info', rotulo: 'Local do serviço' },
+  { k: 'local_denominacao', rotulo: 'Denominação / empreendimento', largura: 2 },
+  { k: 'local_endereco', rotulo: 'Endereço', largura: 2 },
+  { k: 'local_municipio', rotulo: 'Município' },
+  { k: 'local_uf', rotulo: 'UF', tipo: 'opcoes', opcoes: UFS, numerico: false, padrao: 'SP' },
+  { k: 'local_link_mapa', rotulo: 'Link do Google Maps', tipo: 'url', largura: 2 },
+  { tipo: 'info', rotulo: 'Escopo' },
+  { k: 'descricao', rotulo: 'Descrição da solicitação', tipo: 'area', linhas: 3 },
+  { k: 'palavras_chave', rotulo: 'Palavras-chave (uma por linha)', tipo: 'area', linhas: 2 },
+  { k: 'produtos', rotulo: 'Produtos (um por linha)', tipo: 'area', linhas: 2 },
+  { k: 'observacao', rotulo: 'Observação interna', tipo: 'area', linhas: 2 },
+];
+
+function ligarCategoria(form) {
+  const cat = form.ctrls.categoria_id, sub = form.ctrls.subcategoria_id;
+  const atualizar = () => {
+    const atual = sub.value;
+    const ops = (st.listas.os_subcategoria || []).filter((x) => String(x.categoria_id) === cat.value && (x.ativo !== false || String(x.id) === atual));
+    limpar(sub, h('option', { value: '' }, cat.value ? (ops.length ? '—' : 'Nenhuma subcategoria cadastrada') : 'Escolha a categoria primeiro'),
+      ops.map((x) => h('option', { value: x.id }, x.descricao)));
+    sub.value = ops.some((x) => String(x.id) === atual) ? atual : '';
+  };
+  cat.addEventListener('change', atualizar);
+  atualizar();
+}
+
+export function editarProposta(registro, depois) {
+  let fechar;
+  const nova = !registro?.id;
+  const form = formulario(camposProposta(), registro || {}, {
+    rotuloSalvar: nova ? 'Cadastrar proposta' : 'Salvar',
+    aoSalvar: async (d) => {
+      let id = registro?.id;
+      if (nova) {
+        const r = await q(sb.from('proposta').insert(d).select('id,numero').single());
+        id = r.id; aviso(`Proposta ${r.numero} cadastrada.`);
+      } else {
+        await q(sb.from('proposta').update(d).eq('id', id)); aviso('Alterações salvas.');
+      }
+      fechar(); depois ? depois(id) : (location.hash = `#/propostas/${id}`);
+    },
+    aoExcluir: !nova && eGestor() ? async () => {
+      if (!(await confirmar(`Excluir a proposta ${registro.numero}? As revisões também serão apagadas.`))) return;
+      await q(sb.from('proposta').delete().eq('id', registro.id));
+      aviso('Excluída.'); fechar(); location.hash = '#/propostas';
+    } : null,
+  });
+  ligarCategoria(form);
+  fechar = abrirJanela(nova ? 'Nova proposta' : `Alterar proposta ${registro.numero}`, form, { largo: true });
+}
+
+function editarRevisao(p, registro, depois) {
+  let fechar;
+  const nova = !registro?.id;
+  const proximo = nova ? (p._revisoes.length ? Math.max(...p._revisoes.map((r) => r.numero)) + 1 : 0) : registro.numero;
+  const form = formulario([
+    { tipo: 'info', rotulo: `Revisão ${rev(proximo)}. A situação da revisão mais recente atualiza a proposta (Enviada, Aprovada, Não aprovada ou Em revisão).` },
+    { k: 'motivo', rotulo: 'Motivo da revisão', tipo: 'opcoes', opcoes: MOTIVOS, numerico: false, padrao: proximo === 0 ? 'Proposta Inicial' : null, largura: 2 },
+    { k: 'elaborada_por_id', rotulo: 'Elaborada por', tipo: 'opcoes', opcoes: opcoesEquipe, padrao: st.eu.id },
+    { k: 'situacao', rotulo: 'Situação', tipo: 'opcoes', opcoes: SIT_REVISAO, numerico: false, obrig: true, padrao: 'Enviada' },
+    { k: 'data_envio', rotulo: 'Data de envio', tipo: 'data', padrao: hoje() },
+    { k: 'valor', rotulo: 'Valor (R$)', tipo: 'dinheiro', padrao: p.valor ?? '' },
+    { k: 'data_aceite', rotulo: 'Data do aceite', tipo: 'data' },
+    { k: 'observacao', rotulo: 'Observação', tipo: 'area', linhas: 2 },
+  ], registro || {}, {
+    aoSalvar: async (d) => {
+      if (nova) await q(sb.from('proposta_revisao').insert({ ...d, proposta_id: p.id, numero: proximo }));
+      else await q(sb.from('proposta_revisao').update(d).eq('id', registro.id));
+      aviso(nova ? `Revisão ${rev(proximo)} registrada.` : 'Revisão alterada.'); fechar(); depois();
+    },
+    aoExcluir: !nova && eGestor() ? async () => {
+      if (!(await confirmar(`Excluir a revisão ${rev(registro.numero)}?`))) return;
+      await q(sb.from('proposta_revisao').delete().eq('id', registro.id)); aviso('Excluída.'); fechar(); depois();
+    } : null,
+  });
+  fechar = abrirJanela(nova ? 'Nova revisão' : `Alterar revisão ${rev(registro.numero)}`, form, { largo: true });
+}
+
+// arquivos que o cliente enviou pelo formulário
+function arquivosDoPedido(token) {
   const caixa = h('div', {}, h('p', { class: 'carregando' }, 'Carregando arquivos…'));
   (async () => {
     const grupos = await Promise.all(GRUPOS.map(async ([g, rotulo]) => {
-      const { data } = await sb.storage.from(BALDE).list(`${s.token}/${g}`, { limit: 100, sortBy: { column: 'name', order: 'asc' } });
+      const { data } = await sb.storage.from(BALDE).list(`${token}/${g}`, { limit: 100, sortBy: { column: 'name', order: 'asc' } });
       return [g, rotulo, (data || []).filter((a) => a.id)];
     }));
-    const total = grupos.reduce((n, [, , ls]) => n + ls.length, 0);
-    if (!total) { limpar(caixa, h('p', { class: 'vazio' }, 'O cliente não enviou arquivos.')); return; }
+    if (!grupos.some(([, , ls]) => ls.length)) { limpar(caixa, h('p', { class: 'vazio' }, 'O cliente não enviou arquivos.')); return; }
     limpar(caixa, grupos.filter(([, , ls]) => ls.length).map(([g, rotulo, ls]) => h('div', { class: 'grupo-arquivos' },
       h('strong', {}, rotulo),
       h('ul', {}, ls.map((a) => h('li', {}, h('a', { href: '#', onclick: async (e) => {
         e.preventDefault();
-        const { data, error } = await sb.storage.from(BALDE).createSignedUrl(`${s.token}/${g}/${a.name}`, 300, { download: a.name });
+        const { data, error } = await sb.storage.from(BALDE).createSignedUrl(`${token}/${g}/${a.name}`, 300, { download: a.name });
         if (error) { aviso('Não foi possível baixar o arquivo.', 'erro'); return; }
         location.href = data.signedUrl;
       } }, a.name), ' ', h('small', { class: 'txt-cinza' }, a.metadata?.size ? `(${(a.metadata.size / 1048576).toFixed(1).replace('.', ',')} MB)` : '')))))));
@@ -33,79 +151,145 @@ async function arquivosDaSolicitacao(s) {
   return caixa;
 }
 
-async function abrirSolicitacao(s, depois) {
-  const situacao = h('select', {}, SITUACOES.map((t) => h('option', { selected: t === s.situacao }, t)));
-  const obs = h('textarea', { rows: 3 }, s.observacao || '');
-  const linha = (rotulo, valor) => valor ? [h('dt', {}, rotulo), h('dd', { class: 'pre' }, valor)] : null;
-  let fechar;
-  const conteudo = h('div', {},
-    h('p', { class: 'ajuda' }, `Recebida em ${fmtDataHora(s.criado_em)}`),
-    h('h3', {}, 'Contratante'),
-    h('dl', { class: 'detalhes' }, linha('Nome / Razão social', s.contratante_nome), linha('Endereço', s.contratante_endereco),
-      linha('CPF / CNPJ', s.contratante_cpf_cnpj), linha('E-mail', s.contratante_email), linha('Telefone / Celular', s.contratante_telefone)),
-    h('h3', {}, 'Representante'),
-    s.representante_mesmo ? h('p', {}, 'O próprio contratante.') :
-      h('dl', { class: 'detalhes' }, linha('Nome', s.representante_nome), linha('Cargo', s.representante_cargo),
-        linha('Celular', s.representante_celular), linha('E-mail', s.representante_email)),
-    h('h3', {}, 'Local do serviço'),
-    h('dl', { class: 'detalhes' }, linha('Denominação', s.local_denominacao), linha('Endereço completo', s.local_endereco),
-      s.local_link_mapa ? [h('dt', {}, 'Localização'), h('dd', {}, h('a', { href: s.local_link_mapa, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir no mapa'))] : null),
-    h('h3', {}, 'Serviço solicitado'),
-    h('p', { class: 'pre' }, s.descricao),
-    h('h3', {}, 'Arquivos enviados'),
-    await arquivosDaSolicitacao(s),
-    h('h3', { style: 'margin-top:1rem' }, 'Acompanhamento interno'),
-    h('div', { class: 'grade-form' },
-      h('label', { class: 'campo' }, h('span', {}, 'Situação'), situacao),
-      h('label', { class: 'campo largo' }, h('span', {}, 'Observação interna (o cliente não vê)'), obs)),
-    h('div', { class: 'acoes' },
-      eGestor() ? h('button', { class: 'btn perigo esquerda', onclick: async () => {
-        if (!(await confirmar('Excluir esta solicitação e os arquivos enviados? Isso não pode ser desfeito.'))) return;
-        const nomes = [];
-        for (const [g] of GRUPOS) {
-          const { data } = await sb.storage.from(BALDE).list(`${s.token}/${g}`, { limit: 100 });
-          (data || []).filter((a) => a.id).forEach((a) => nomes.push(`${s.token}/${g}/${a.name}`));
-        }
-        if (nomes.length) await sb.storage.from(BALDE).remove(nomes);
-        await q(sb.from('solicitacao_proposta').delete().eq('id', s.id));
-        aviso('Excluída.'); fechar(); depois();
-      } }, 'Excluir') : null,
-      h('button', { class: 'btn primario', onclick: async () => {
-        await q(sb.from('solicitacao_proposta').update({ situacao: situacao.value, observacao: obs.value.trim() || null }).eq('id', s.id));
-        aviso('Alterações salvas.'); fechar(); depois();
-      } }, 'Salvar')));
-  fechar = abrirJanela(`Solicitação ${s.protocolo || ''}`, conteudo, { largo: true });
+// ================================================================== detalhe
+export async function paginaProposta(el, id) {
+  id = Number(id);
+  const [p, revisoes] = await Promise.all([
+    q(sb.from('v_proposta').select('*').eq('id', id).maybeSingle()),
+    q(sb.from('proposta_revisao').select('*').eq('proposta_id', id).order('numero')),
+  ]);
+  if (!p) { limpar(el, h('div', { class: 'alerta erro' }, 'Proposta não encontrada.')); return; }
+  p._revisoes = revisoes;
+  const solic = p.solicitacao_id ? await q(sb.from('solicitacao_proposta').select('*').eq('id', p.solicitacao_id).maybeSingle()) : null;
+  const recarregar = () => paginaProposta(el, id);
+  const linha = (rotulo, valor) => valor ? [h('dt', {}, rotulo), h('dd', {}, valor)] : null;
+  const dl = (...itens) => { const l = itens.filter(Boolean); return l.length ? h('dl', { class: 'detalhes' }, l) : h('p', { class: 'vazio' }, 'Não informado.'); };
+  const mudarSituacao = h('select', { onchange: async (e) => {
+    await q(sb.from('proposta').update({ situacao: e.target.value }).eq('id', id));
+    aviso(e.target.value === 'Enviada' ? 'Proposta enviada. Criei a tarefa de contato com o cliente em 3 dias.' : 'Situação alterada.');
+    window.dispatchEvent(new Event('propostas-alteradas')); recarregar();
+  } }, SIT_PROPOSTA.map((s) => h('option', { selected: s === p.situacao }, s)));
+
+  limpar(el,
+    h('div', { class: 'migalha' }, h('a', { href: '#/propostas' }, 'Propostas'), ' / ', p.numero),
+    h('div', { class: 'cabecalho-os' },
+      h('div', {}, h('h1', {}, `Proposta ${p.numero}`), h('p', { class: 'subtitulo' }, p.titulo),
+        h('p', { class: 'cliente-linha' }, p.contratante_nome || '', p.responsavel_nome ? ` · Responsável: ${p.responsavel_nome}` : '')),
+      h('div', { class: 'situacoes' },
+        h('div', {}, h('small', {}, 'Situação'), mudarSituacao),
+        h('div', {}, h('small', {}, 'Valor'), h('strong', { class: 'valor-proposta' }, p.valor != null ? fmtReais(p.valor) : '—')),
+        h('div', {}, h('small', {}, 'Prazo de envio'), prazoEnvio(p) || '—'),
+        h('div', {}, h('small', {}, 'Revisão atual'), revisoes.length ? rev(revisoes[revisoes.length - 1].numero) : '—'))),
+    h('div', { class: 'acoes-topo', style: 'margin:.75rem 0' },
+      botao('Alterar dados', () => editarProposta({ ...p }, recarregar), 'primario'),
+      botao('Nova revisão', () => editarRevisao(p, null, recarregar)),
+      p.os_id ? h('a', { class: 'btn', href: `#/os/${p.os_id}` }, `Abrir a OS ${p.os_numero || ''} →`)
+        : eGestor() ? botao('Criar OS com estes dados', () => { location.hash = `#/os?nova=1&proposta=${id}`; }) : null),
+    h('div', { class: 'grade-detalhe' },
+      secao('Proposta', dl(linha('Nº', p.numero), linha('Data da solicitação', fmtData(p.data_solicitacao)),
+        linha('Categoria', [p.categoria, p.subcategoria].filter(Boolean).join(' › ')), linha('Data de envio', fmtData(p.data_envio)),
+        linha('Data do aceite', fmtData(p.data_aceite)), linha('Observação', p.observacao))),
+      secao('Contratante', dl(linha('Nome / Razão social', p.contratante_nome), linha('CPF / CNPJ', p.contratante_cpf_cnpj),
+        linha('Endereço', p.contratante_endereco), linha('E-mail', p.contratante_email), linha('Telefone', p.contratante_telefone))),
+      secao('Contato / representante', dl(linha('Nome', p.contato_nome), linha('Cargo', p.contato_cargo), linha('E-mail', p.contato_email), linha('Telefone', p.contato_telefone))),
+      secao('Local do serviço', dl(linha('Denominação', p.local_denominacao), linha('Endereço', p.local_endereco),
+        linha('Município', [p.local_municipio, p.local_uf].filter(Boolean).join(' / ')),
+        p.local_link_mapa ? linha('Localização', h('a', { href: p.local_link_mapa, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir no mapa')) : null))),
+    secao('Escopo', dl(linha('Descrição', h('span', { class: 'pre' }, p.descricao || '')), linha('Palavras-chave', h('span', { class: 'pre' }, p.palavras_chave || '')),
+      linha('Produtos', h('span', { class: 'pre' }, p.produtos || '')))),
+    secao('Revisões', botao('+ Nova revisão', () => editarRevisao(p, null, recarregar), 'pequeno'),
+      tabela([
+        { rotulo: 'Revisão', k: 'numero', f: (r) => rev(r.numero) },
+        { rotulo: 'Motivo', k: 'motivo', classe: 'texto' },
+        { rotulo: 'Elaborada por', f: (r) => st.listas.equipe?.find((e) => e.id === r.elaborada_por_id)?.nome || r.elaborada_por || '' },
+        { rotulo: 'Envio', k: 'data_envio', f: (r) => fmtData(r.data_envio) },
+        { rotulo: 'Valor', k: 'valor', f: (r) => r.valor != null ? fmtReais(r.valor) : '', classe: 'num' },
+        { rotulo: 'Situação', k: 'situacao', f: (r) => etiqueta(r.situacao) },
+        { rotulo: 'Aceite', k: 'data_aceite', f: (r) => fmtData(r.data_aceite) },
+      ], revisoes, { aoClicar: (r) => editarRevisao(p, r, recarregar), vazio: 'Nenhuma revisão registrada. Ao enviar a proposta, registre a REV00.' })),
+    solic ? secao('Pedido recebido pelo formulário',
+      h('p', { class: 'ajuda' }, `Enviado pelo cliente em ${fmtDataHora(solic.criado_em)}.`),
+      solic.email_enviado_em
+        ? h('div', { class: 'alerta verde' }, `Dados${solic.arquivos_enviados ? ` e ${solic.arquivos_enviados} arquivo(s)` : ''} enviados por e-mail para propostas@triunfoambiental.com.br em ${fmtDataHora(solic.email_enviado_em)}. Os arquivos ficam no e-mail, não no sistema.`)
+        : [h('div', { class: 'alerta erro' }, 'O e-mail para propostas@ ainda não saiu. Os arquivos do cliente estão guardados aqui:'), arquivosDoPedido(solic.token)]) : null);
 }
 
+// ================================================================== lista
 export async function paginaPropostas(el) {
   window.dispatchEvent(new Event('propostas-alteradas'));
-  const todas = await q(sb.from('solicitacao_proposta').select('*').order('criado_em', { ascending: false }));
-  const filtro = h('select', {}, h('option', { value: 'abertas' }, 'Em aberto (Nova e Em análise)'), h('option', { value: '' }, 'Todas'),
-    SITUACOES.map((t) => h('option', { value: t }, t)));
-  const busca = h('input', { type: 'search', placeholder: 'Buscar por protocolo, contratante, local ou CPF/CNPJ' });
+  const todas = await q(sb.from('v_proposta').select('id,numero,ano,sequencial,titulo,situacao,data_solicitacao,prazo_envio,situacao_prazo,data_envio,valor,categoria,subcategoria,contratante_nome,contratante_cpf_cnpj,local_denominacao,local_municipio,responsavel_iniciais,palavras_chave,os_numero')
+    .order('ano', { ascending: false }).order('sequencial', { ascending: false }));
+  const anoAtual = new Date().getFullYear();
+  const anos = [...new Set(todas.map((p) => p.ano).filter(Boolean))].sort((a, b) => b - a);
+  const filtroSit = h('select', {}, h('option', { value: '' }, 'Todas as situações'), h('option', { value: 'a_enviar' }, 'A enviar (Solicitada até Em revisão)'),
+    SIT_PROPOSTA.map((t) => h('option', { value: t }, t)));
+  const filtroAno = h('select', {}, h('option', { value: '' }, 'Todos os anos'), anos.map((a) => h('option', { value: a, selected: a === anoAtual }, a)));
+  const busca = h('input', { type: 'search', placeholder: 'Buscar por nº, título, contratante, CPF/CNPJ, local ou palavra-chave' });
   const area = h('div');
-  const semAcento = (t) => (t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const recarregar = () => paginaPropostas(el);
+  const doAno = todas.filter((p) => p.ano === anoAtual);
+  const aEnviar = todas.filter((p) => A_ENVIAR.includes(p.situacao));
+  const atrasadas = aEnviar.filter((p) => p.situacao_prazo === 'Atrasada');
+  const aprovadasAno = doAno.filter((p) => p.situacao === 'Aprovada');
   function mostrar() {
     const b = semAcento(busca.value.trim());
-    const ls = todas.filter((s) => (filtro.value === 'abertas' ? ['Nova', 'Em análise'].includes(s.situacao) : !filtro.value || s.situacao === filtro.value) &&
-      (!b || semAcento([s.protocolo, s.contratante_nome, s.contratante_cpf_cnpj, s.representante_nome, s.local_denominacao, s.local_endereco].join(' ')).includes(b)));
-    limpar(area, h('p', { class: 'contagem' }, `${ls.length} solicitação(ões)`),
+    const ls = todas.filter((p) => (!filtroAno.value || String(p.ano) === filtroAno.value) &&
+      (!filtroSit.value || (filtroSit.value === 'a_enviar' ? A_ENVIAR.includes(p.situacao) : p.situacao === filtroSit.value)) &&
+      (!b || semAcento([p.numero, p.titulo, p.contratante_nome, p.contratante_cpf_cnpj, p.local_denominacao, p.local_municipio, p.palavras_chave].join(' ')).includes(b)));
+    limpar(area, h('p', { class: 'contagem' }, `${ls.length} proposta(s)`),
       tabela([
-        { k: 'protocolo', rotulo: 'Protocolo' },
-        { k: 'criado_em', rotulo: 'Recebida em', f: (s) => fmtDataHora(s.criado_em) },
-        { k: 'contratante_nome', rotulo: 'Contratante' },
-        { k: 'local_denominacao', rotulo: 'Local' },
-        { k: 'contratante_telefone', rotulo: 'Telefone' },
-        { k: 'situacao', rotulo: 'Situação', f: (s) => etiqueta(s.situacao) },
-      ], ls, { aoClicar: (s) => abrirSolicitacao(s, recarregar), vazio: 'Nenhuma solicitação encontrada.' }));
+        { k: 'numero', rotulo: 'Nº', ord: (p) => `${p.ano}-${String(p.sequencial).padStart(4, '0')}` },
+        { k: 'data_solicitacao', rotulo: 'Solicitação', f: (p) => fmtData(p.data_solicitacao) },
+        { k: 'titulo', rotulo: 'Título', classe: 'texto', f: (p) => [p.titulo, p.categoria ? h('small', { class: 'bloco' }, [p.categoria, p.subcategoria].filter(Boolean).join(' › ')) : null] },
+        { k: 'contratante_nome', rotulo: 'Contratante', classe: 'texto' },
+        { k: 'valor', rotulo: 'Valor', f: (p) => p.valor != null ? fmtReais(p.valor) : '', classe: 'num' },
+        { k: 'prazo_envio', rotulo: 'Prazo de envio', f: prazoEnvio },
+        { k: 'responsavel_iniciais', rotulo: 'Resp.' },
+        { k: 'situacao', rotulo: 'Situação', f: (p) => [etiqueta(p.situacao), p.os_numero ? h('small', { class: 'bloco' }, `OS ${p.os_numero}`) : null] },
+      ], ls, { aoClicar: (p) => { location.hash = `#/propostas/${p.id}`; }, vazio: 'Nenhuma proposta encontrada.' }));
   }
-  filtro.onchange = mostrar; busca.oninput = mostrar;
+  [filtroSit, filtroAno].forEach((c) => { c.onchange = mostrar; }); busca.oninput = mostrar;
+  const filtrarPor = (sit) => () => { filtroSit.value = sit; filtroAno.value = sit === 'Aprovada' ? anoAtual : ''; mostrar(); };
   limpar(el,
     h('div', { class: 'titulo-pagina' }, h('h1', {}, 'Propostas'),
-      h('div', { class: 'acoes-topo' }, botao('Copiar link do formulário', copiarLink, 'primario'), ' ',
-        h('a', { class: 'btn', href: 'proposta.html', target: '_blank', rel: 'noopener' }, 'Ver formulário'))),
-    h('p', { class: 'ajuda' }, 'Solicitações enviadas pelos clientes no formulário de solicitação de proposta. Clique em uma linha para ver os dados e os arquivos.'),
-    secao('Solicitações recebidas', h('div', { class: 'filtros' }, busca, filtro), area));
+      h('div', { class: 'acoes-topo' }, botao('+ Nova proposta', () => editarProposta(null), 'primario'),
+        botao('Copiar link do formulário', copiarLink), h('a', { class: 'btn', href: 'proposta.html', target: '_blank', rel: 'noopener' }, 'Ver formulário'))),
+    h('div', { class: 'cartoes quatro' },
+      Object.assign(cartao('A enviar', aEnviar.length, `${aEnviar.filter((p) => p.situacao === 'Solicitada').length} solicitadas · clique para filtrar`, aEnviar.length ? 'laranja' : 'verde'), { onclick: filtrarPor('a_enviar'), className: 'cartao clicavel ' + (aEnviar.length ? 'laranja' : 'verde') }),
+      Object.assign(cartao('Envio atrasado', atrasadas.length, 'passaram dos 3 dias úteis', atrasadas.length ? 'vermelho' : 'verde'), { onclick: filtrarPor('a_enviar'), className: 'cartao clicavel ' + (atrasadas.length ? 'vermelho' : 'verde') }),
+      cartao(`Propostas de ${anoAtual}`, doAno.length, `${doAno.filter((p) => p.situacao === 'Enviada').length} enviadas aguardando resposta`, 'azul'),
+      Object.assign(cartao(`Aprovadas em ${anoAtual}`, aprovadasAno.length, fmtReais(aprovadasAno.reduce((s, p) => s + Number(p.valor || 0), 0)) + ' em propostas aprovadas', 'verde'), { onclick: filtrarPor('Aprovada'), className: 'cartao clicavel verde' })),
+    secao('Propostas', h('div', { class: 'filtros' }, busca, filtroSit, filtroAno), area));
   mostrar();
+}
+
+// ================================================================== importar para a OS
+// Busca o cliente pelo CPF/CNPJ (ou nome) da proposta; se não existir, cadastra.
+export async function dadosOsDaProposta(id) {
+  const p = await q(sb.from('proposta').select('*').eq('id', id).single());
+  const so = (t) => (t || '').replace(/\D/g, '');
+  let clienteId = p.cliente_id, novoCliente = false;
+  if (!clienteId && p.contratante_nome) {
+    const clientes = await q(sb.from('cliente').select('id,nome,cpf_cnpj'));
+    const doc = so(p.contratante_cpf_cnpj);
+    const achado = (doc && clientes.find((c) => so(c.cpf_cnpj) === doc)) || clientes.find((c) => semAcento(c.nome).trim() === semAcento(p.contratante_nome).trim());
+    if (achado) clienteId = achado.id;
+    else {
+      clienteId = (await q(sb.from('cliente').insert({ nome: p.contratante_nome, cpf_cnpj: p.contratante_cpf_cnpj, endereco: p.contratante_endereco,
+        email: p.contratante_email, telefone: p.contratante_telefone }).select('id').single())).id;
+      novoCliente = true;
+    }
+  }
+  let contatoId = null;
+  if (clienteId && p.contato_nome) {
+    const contatos = await q(sb.from('contato').select('id,nome').eq('cliente_id', clienteId));
+    const achado = contatos.find((c) => semAcento(c.nome).trim() === semAcento(p.contato_nome).trim());
+    contatoId = achado ? achado.id : (await q(sb.from('contato').insert({ cliente_id: clienteId, nome: p.contato_nome, email: p.contato_email,
+      telefone: p.contato_telefone, documentos: p.contato_cargo ? `Cargo: ${p.contato_cargo}` : null }).select('id').single())).id;
+  }
+  return {
+    novoCliente, proposta: p,
+    valores: { proposta: p.numero, titulo: p.titulo, categoria_id: p.categoria_id, subcategoria_id: p.subcategoria_id,
+      cliente_id: clienteId, contato_id: contatoId, data_aceite: p.data_aceite, local: p.local_denominacao,
+      local_endereco: p.local_endereco, municipio: p.local_municipio, uf: p.local_uf || 'SP' },
+  };
 }

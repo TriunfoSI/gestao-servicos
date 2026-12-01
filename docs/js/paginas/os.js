@@ -1,13 +1,14 @@
 import {
   sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, fmtDataHora, fmtReais, botao, secao, cartao,
   abrirJanela, formulario, editarRegistro, confirmar, opcoesEquipe, opcoesCliente, opcoesLista, nomeEquipe,
-  eGestor, eFinanceiro, perfil,
+  eGestor, eFinanceiro, perfil, carregarListas,
   chaveOS,
 } from '../base.js';
 import { editarPrazo, colunasPrazo, ordenarPrazos, podeAbrirPrazo } from './prazos.js';
 import { editarAtividade, colunasCronograma, editarCronogramaEmTabela, atividadesDaOS } from './cronograma.js';
 import { editarTarefa, abrirTarefa, etiquetaTarefa, textoTarefa, pedirApoio } from './tarefas.js';
 import { abaFinanceiro } from './financeiro.js';
+import { dadosOsDaProposta } from './propostas.js';
 
 export const SIT_TECNICA = ['Não iniciado', 'Em andamento', 'Paralisado', 'Finalizado', 'Cancelado'];
 export const SIT_COMERCIAL = ['Em aberto', 'Paralisado', 'Encerrado', 'Cancelado'];
@@ -60,6 +61,12 @@ export async function paginaListaOS(el) {
       eGestor() ? h('label', { class: 'marcar' }, revisar, ' Só as que precisam de revisão') : null),
     area);
   filtrar();
+  // vindo da proposta: "Criar OS com estes dados"
+  if (params.has('nova') && eGestor()) {
+    history.replaceState(null, '', '#/os');
+    const pid = Number(params.get('proposta')) || null;
+    if (pid) { const r = await dadosOsDaProposta(pid); if (r.novoCliente) await carregarListas(); novaOS(r.valores, pid); } else novaOS();
+  }
 }
 
 // ================================================================== formulários da OS
@@ -130,17 +137,35 @@ function ligarClienteContato(form) {
   });
 }
 
-async function novaOS() {
+// Nova OS. Pode importar os dados de uma proposta (cliente, contato, título, categoria, local...).
+async function novaOS(valores = {}, propostaId = null) {
   let fechar;
+  const propostas = await q(sb.from('proposta').select('id,numero,titulo,contratante_nome,situacao').is('os_id', null)
+    .not('situacao', 'in', '("Não aprovada","Cancelada")').order('ano', { ascending: false }).order('sequencial', { ascending: false }).limit(300));
+  const escolha = h('select', {}, h('option', { value: '' }, '— não importar —'),
+    propostas.map((p) => h('option', { value: p.id, selected: p.id === propostaId }, `${p.numero} · ${p.contratante_nome || ''} · ${p.titulo}${p.situacao === 'Aprovada' ? ' (aprovada)' : ''}`)));
+  escolha.addEventListener('change', async () => {
+    if (!escolha.value) return;
+    escolha.disabled = true;
+    try {
+      const r = await dadosOsDaProposta(Number(escolha.value));
+      if (r.novoCliente) { await carregarListas(); aviso('Cliente cadastrado com os dados da proposta.'); }
+      fechar(); novaOS({ ...valores, ...Object.fromEntries(Object.entries(r.valores).filter(([, v]) => v != null)) }, Number(escolha.value));
+    } finally { escolha.disabled = false; }
+  });
+  const importar = h('div', { class: 'importar-proposta' },
+    h('label', { class: 'campo' }, h('span', {}, 'Importar dados de uma proposta'), escolha,
+      h('small', {}, propostaId ? 'Dados importados. Confira e complete antes de salvar.' : 'Preenche cliente, contato, título, categoria e local. Se o cliente não existir, ele é cadastrado.')));
   const form = formulario([
     ...camposDados([]),
     { k: 'sit_tecnica', rotulo: 'Situação técnica', tipo: 'opcoes', opcoes: SIT_TECNICA, obrig: true, numerico: false, padrao: 'Não iniciado' },
     { k: 'sit_comercial', rotulo: 'Situação comercial', tipo: 'opcoes', opcoes: SIT_COMERCIAL, obrig: true, numerico: false, padrao: 'Em aberto' },
     eFinanceiro() ? CAMPO_CONTRATO : null,
-  ].filter(Boolean), {}, {
+  ].filter(Boolean), valores, {
     aoSalvar: async (dados) => {
       const contrato = dados.contrato_url; delete dados.contrato_url;
       const nova = await q(sb.from('os').insert(dados).select('id').single());
+      if (propostaId) await q(sb.from('proposta').update({ os_id: nova.id, cliente_id: dados.cliente_id, situacao: 'Aprovada' }).eq('id', propostaId));
       if (contrato) await q(sb.from('os_contrato').upsert({ os_id: nova.id, contrato_url: contrato }));
       const { count } = await sb.from('cronograma').select('id', { count: 'exact', head: true }).eq('os_id', nova.id);
       aviso(count ? `OS criada com um cronograma preliminar de ${count} atividades. Confira na aba Cronograma.` : 'OS criada.');
@@ -148,7 +173,12 @@ async function novaOS() {
     },
   });
   ligarClienteContato(form);
-  fechar = abrirJanela('Nova ordem de serviço', form, { largo: true });
+  // contatos do cliente importado
+  if (valores.cliente_id) {
+    const lista = await contatosDoCliente(valores.cliente_id);
+    limpar(form.ctrls.contato_id, h('option', { value: '' }, '—'), lista.map((c) => h('option', { value: c.id, selected: c.id === valores.contato_id }, c.nome)));
+  }
+  fechar = abrirJanela('Nova ordem de serviço', h('div', {}, importar, form), { largo: true });
 }
 
 // ================================================================== detalhe da OS
