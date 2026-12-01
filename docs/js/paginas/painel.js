@@ -116,8 +116,8 @@ export async function paginaPainel(el) {
 
   const canceladasQ = sb.from('os').select('id').eq('sit_contrato', 'Cancelado');
   // pedidos de proposta novos (formulário público): aviso para a coordenação
-  const novasPropostas = eGestor() ? (await sb.from('solicitacao_proposta').select('id,protocolo,contratante_nome,local_denominacao,criado_em')
-    .eq('situacao', 'Nova').order('criado_em', { ascending: false })).data || [] : [];
+  const novasPropostas = eGestor() ? (await sb.from('v_proposta').select('id,numero,titulo,contratante_nome,data_solicitacao,prazo_envio,situacao_prazo')
+    .eq('situacao', 'Solicitada').order('prazo_envio')).data || [] : [];
 
   const [todasOs, prazosTodos, tarefasResp, parcelasTodas, canceladas, retornos] = await Promise.all(
     [q(osQ), q(prazosQ), q(tarefasQ), parcelasQ ? q(parcelasQ) : [], q(canceladasQ), q(retornosQ)]);
@@ -207,10 +207,11 @@ export async function paginaPainel(el) {
 
   // aviso de pedidos de proposta novos
   const avisoPropostas = novasPropostas.length ? h('div', { class: 'alerta laranja proposta-aviso' },
-    h('strong', {}, novasPropostas.length === 1 ? 'Novo pedido de proposta:' : `${novasPropostas.length} novos pedidos de proposta:`),
-    h('ul', {}, novasPropostas.slice(0, 5).map((s) => h('li', {}, `${s.protocolo} · ${s.contratante_nome}`,
-      s.local_denominacao ? ` · ${s.local_denominacao}` : '', h('small', {}, ` · recebido em ${fmtDataHora(s.criado_em)}`)))),
-    h('a', { href: '#/propostas', class: 'btn pequeno' }, 'Ver pedidos de proposta →')) : null;
+    h('strong', {}, novasPropostas.length === 1 ? 'Nova proposta solicitada:' : `${novasPropostas.length} propostas solicitadas:`),
+    h('ul', {}, novasPropostas.slice(0, 5).map((s) => h('li', {}, h('a', { href: `#/propostas/${s.id}` }, `${s.numero} · ${s.contratante_nome || ''}`),
+      ` · ${s.titulo}`, h('small', { class: s.situacao_prazo === 'Atrasada' ? 'txt-vermelho' : '' }, ` · enviar até ${fmtData(s.prazo_envio)}${s.situacao_prazo === 'Atrasada' ? ' (atrasada)' : ''}`)))),
+    novasPropostas.length > 5 ? h('small', {}, `+ ${novasPropostas.length - 5} outras`) : null,
+    h('a', { href: '#/propostas', class: 'btn pequeno' }, 'Ver propostas →')) : null;
 
   limpar(el,
     h('h1', {}, `Olá, ${st.eu.nome.split(' ')[0]}`),

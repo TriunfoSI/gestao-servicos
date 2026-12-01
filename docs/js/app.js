@@ -10,7 +10,7 @@ import { paginaClientes, paginaCliente } from './paginas/clientes.js';
 import { paginaCadastros } from './paginas/cadastros.js';
 import { paginaFornecedores, paginaFornecedor } from './paginas/fornecedores.js';
 import { paginaBusca } from './paginas/busca.js';
-import { paginaPropostas } from './paginas/propostas.js';
+import { paginaPropostas, paginaProposta } from './paginas/propostas.js';
 
 const raiz = document.getElementById('app');
 
@@ -27,6 +27,7 @@ const ROTAS = [
   [/^#\/fornecedores$/, paginaFornecedores],
   [/^#\/fornecedores\/(\d+)$/, paginaFornecedor],
   [/^#\/propostas$/, paginaPropostas],
+  [/^#\/propostas\/(\d+)$/, paginaProposta],
   [/^#\/busca$/, paginaBusca],
   [/^#\/cadastros$/, paginaCadastros, eGestor],
 ];
@@ -38,7 +39,7 @@ function menu() {
     eGestor() && ['#/cadastros', 'Cadastros'],
   ].filter(Boolean);
   const nav = h('nav', { class: 'menu', id: 'menu' }, itens.map(([href, txt]) => h('a', { href }, txt,
-    href === '#/propostas' ? h('span', { class: 'contador', id: 'contador-propostas', hidden: true, title: 'Pedidos de proposta novos' }) : null)));
+    href === '#/propostas' ? h('span', { class: 'contador', id: 'contador-propostas', hidden: true, title: 'Propostas solicitadas (ainda não iniciadas)' }) : null)));
   const termo = h('input', { type: 'search', placeholder: '🔍 Busca geral…', 'aria-label': 'Busca geral' });
   const busca = h('form', { class: 'busca-topo', onsubmit: (e) => {
     e.preventDefault();
@@ -56,11 +57,11 @@ function menu() {
       h('button', { class: 'btn pequeno', onclick: async () => { await sb.auth.signOut(); location.hash = '#/'; iniciar(); } }, 'Sair')));
 }
 
-// número de pedidos de proposta com situação "Nova", ao lado de "Propostas" no menu
+// número de propostas com situação "Solicitada", ao lado de "Propostas" no menu
 async function atualizarContadorPropostas() {
   const el = document.getElementById('contador-propostas');
   if (!el) return;
-  const { count } = await sb.from('solicitacao_proposta').select('id', { count: 'exact', head: true }).eq('situacao', 'Nova');
+  const { count } = await sb.from('proposta').select('id', { count: 'exact', head: true }).eq('situacao', 'Solicitada');
   el.textContent = count || '';
   el.hidden = !count;
 }

@@ -10,24 +10,24 @@
   <script type="importmap">
   {
     "imports": {
-      "./config.js": "./config.js?v=202611270105",
-      "./js/app.js": "./js/app.js?v=202611270105",
-      "./js/base.js": "./js/base.js?v=202611270105",
-      "./js/paginas/busca.js": "./js/paginas/busca.js?v=202611270105",
-      "./js/paginas/cadastros.js": "./js/paginas/cadastros.js?v=202611270105",
-      "./js/paginas/clientes.js": "./js/paginas/clientes.js?v=202611270105",
-      "./js/paginas/cronograma.js": "./js/paginas/cronograma.js?v=202611270105",
-      "./js/paginas/financeiro.js": "./js/paginas/financeiro.js?v=202611270105",
-      "./js/paginas/fornecedores.js": "./js/paginas/fornecedores.js?v=202611270105",
-      "./js/paginas/os.js": "./js/paginas/os.js?v=202611270105",
-      "./js/paginas/painel.js": "./js/paginas/painel.js?v=202611270105",
-      "./js/paginas/prazos.js": "./js/paginas/prazos.js?v=202611270105",
-      "./js/paginas/propostas.js": "./js/paginas/propostas.js?v=202611270105",
-      "./js/paginas/tarefas.js": "./js/paginas/tarefas.js?v=202611270105"
+      "./config.js": "./config.js?v=202612010000",
+      "./js/app.js": "./js/app.js?v=202612010000",
+      "./js/base.js": "./js/base.js?v=202612010000",
+      "./js/paginas/busca.js": "./js/paginas/busca.js?v=202612010000",
+      "./js/paginas/cadastros.js": "./js/paginas/cadastros.js?v=202612010000",
+      "./js/paginas/clientes.js": "./js/paginas/clientes.js?v=202612010000",
+      "./js/paginas/cronograma.js": "./js/paginas/cronograma.js?v=202612010000",
+      "./js/paginas/financeiro.js": "./js/paginas/financeiro.js?v=202612010000",
+      "./js/paginas/fornecedores.js": "./js/paginas/fornecedores.js?v=202612010000",
+      "./js/paginas/os.js": "./js/paginas/os.js?v=202612010000",
+      "./js/paginas/painel.js": "./js/paginas/painel.js?v=202612010000",
+      "./js/paginas/prazos.js": "./js/paginas/prazos.js?v=202612010000",
+      "./js/paginas/propostas.js": "./js/paginas/propostas.js?v=202612010000",
+      "./js/paginas/tarefas.js": "./js/paginas/tarefas.js?v=202612010000"
     }
   }
   </script>
-  <link rel="stylesheet" href="css/estilo.css?v=202611270105">
+  <link rel="stylesheet" href="css/estilo.css?v=202612010000">
   <style>
     body { background: var(--fundo); }
     .faixa { background: var(--marca); height: 6px; }
@@ -153,7 +153,7 @@
           <div class="grupo-arq" data-grupo="area">
             <h3>Matrícula ou outro documento da área</h3>
           </div>
-          <p class="ajuda" style="margin-bottom:0">Até 20 MB por arquivo. Formatos aceitos: PDF, imagens, Word, Excel, DWG/DXF, KML/KMZ, ZIP/RAR.</p>
+          <p class="ajuda" style="margin-bottom:0">Até 20 MB no total (somando todos os arquivos). Se tiver mais que isso, coloque um link (Google Drive, WeTransfer...) na descrição. Formatos aceitos: PDF, imagens, Word, Excel, DWG/DXF, KML/KMZ, ZIP/RAR.</p>
         </section>
 
         <label class="aceite"><input type="checkbox" name="aceite_lgpd" required> <span>Autorizo a Triunfo Engenharia Ambiental a usar estas informações apenas para avaliar a minha solicitação e entrar em contato comigo, conforme a Lei Geral de Proteção de Dados (LGPD).<b class="obr" style="color:var(--vermelho)">*</b></span></label>
@@ -171,7 +171,7 @@
     const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
     const BALDE = 'solicitacoes-proposta';
     const EXT = ['pdf','jpg','jpeg','png','doc','docx','xls','xlsx','dwg','dxf','kml','kmz','zip','rar'];
-    const MAX_MB = 20, MAX_TOTAL = 30;
+    const MAX_MB = 20, MAX_TOTAL = 30, MAX_SOMA_MB = 20;   // tudo vai anexado num e-mail: até 20 MB somados
     const form = document.getElementById('form');
     const msg = document.getElementById('msg');
     const btn = document.getElementById('btn-enviar');
@@ -197,7 +197,8 @@
         for (const f of fs) {
           const ext = f.name.split('.').pop().toLowerCase();
           const erro = !EXT.includes(ext) ? 'formato não aceito' : f.size > MAX_MB * 1048576 ? `maior que ${MAX_MB} MB`
-            : arquivos.filter((a) => !a.erro).length >= MAX_TOTAL ? `limite de ${MAX_TOTAL} arquivos` : null;
+            : arquivos.filter((a) => !a.erro).length >= MAX_TOTAL ? `limite de ${MAX_TOTAL} arquivos`
+            : arquivos.filter((a) => !a.erro).reduce((s, a) => s + a.f.size, 0) + f.size > MAX_SOMA_MB * 1048576 ? `passa do total de ${MAX_SOMA_MB} MB` : null;
           arquivos.push({ f, grupo, erro });
         }
         desenhar();
@@ -250,6 +251,9 @@
           const { error: eArq } = await sb.storage.from(BALDE).upload(`${r.pasta}/${a.grupo}/${nomeSeguro(a.f.name, i)}`, a.f, { upsert: false, contentType: a.f.type || 'application/octet-stream' });
           if (eArq) falhas.push(a.f.name);
         }
+        // e-mail para propostas@ com os dados e os anexos (os arquivos saem do banco depois)
+        prog.textContent = 'Finalizando…';
+        try { await sb.functions.invoke('enviar-email-solicitacao', { body: { pasta: r.pasta } }); } catch (e) { console.error(e); }
         concluir(r.protocolo, falhas);
       } catch (err) {
         console.error(err);
@@ -261,7 +265,7 @@
       const c = document.getElementById('conteudo');
       c.innerHTML = `<div class="bloco-form sp-ok"><div class="icone">✓</div><h1>Solicitação enviada!</h1>
         <p class="ajuda">Recebemos as suas informações. Nossa equipe vai analisar e entrar em contato em breve pelo e-mail ou telefone informado.</p>
-        <p class="ajuda">Protocolo: <strong id="prot"></strong></p><div id="falhas"></div></div>`;
+        <p class="ajuda">Número da sua solicitação: <strong id="prot"></strong></p><div id="falhas"></div></div>`;
       c.querySelector('#prot').textContent = protocolo;
       if (falhas.length) {
         const d = document.createElement('div'); d.className = 'alerta erro'; d.style.textAlign = 'left';
