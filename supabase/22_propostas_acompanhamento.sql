@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Ajuste 01/12/2026: ACOMPANHAMENTO DAS PROPOSTAS
 --   - Motivo da perda (quando a proposta é "Não aprovada").
---   - Validade da proposta: dias de validade a partir do envio (padrão 30).
+--   - Validade da proposta: dias de validade a partir do envio (padrão 15).
 --     A visão mostra "Vencida" / "Vence em breve" (7 dias) / "Válida" para as
 --     propostas enviadas aguardando resposta.
 --   - Histórico de contatos com o cliente (proposta_contato). Ao registrar um
@@ -16,13 +16,14 @@
 -- ---------------------------------------------------------------------
 alter table proposta add column if not exists motivo_perda text;
 alter table proposta add column if not exists motivo_perda_detalhe text;
-alter table proposta add column if not exists validade_dias int default 30;
+alter table proposta add column if not exists validade_dias int default 15;
+alter table proposta alter column validade_dias set default 15;
 alter table proposta drop constraint if exists proposta_motivo_perda_check;
 alter table proposta add constraint proposta_motivo_perda_check check (motivo_perda in
   ('Preço', 'Prazo', 'Escolheu outra empresa', 'Cliente desistiu ou adiou o serviço', 'Sem retorno do cliente', 'Escopo não atende', 'Outro'));
 alter table proposta drop constraint if exists proposta_validade_dias_check;
 alter table proposta add constraint proposta_validade_dias_check check (validade_dias is null or validade_dias between 1 and 365);
-update proposta set validade_dias = 30 where validade_dias is null;
+update proposta set validade_dias = 15 where validade_dias is null;
 
 -- ---------------------------------------------------------------------
 -- 2. Histórico de contatos com o cliente
@@ -88,10 +89,10 @@ select p.*,
                    when p.prazo_envio = (now() at time zone 'America/Sao_Paulo')::date then 'Vence hoje'
                    else 'No prazo' end
        end as situacao_prazo,
-       p.data_envio + coalesce(p.validade_dias, 30) as validade_ate,
+       p.data_envio + coalesce(p.validade_dias, 15) as validade_ate,
        case when p.situacao = 'Enviada' and p.data_envio is not null then
-              case when p.data_envio + coalesce(p.validade_dias, 30) < (now() at time zone 'America/Sao_Paulo')::date then 'Vencida'
-                   when p.data_envio + coalesce(p.validade_dias, 30) <= (now() at time zone 'America/Sao_Paulo')::date + 7 then 'Vence em breve'
+              case when p.data_envio + coalesce(p.validade_dias, 15) < (now() at time zone 'America/Sao_Paulo')::date then 'Vencida'
+                   when p.data_envio + coalesce(p.validade_dias, 15) <= (now() at time zone 'America/Sao_Paulo')::date + 7 then 'Vence em breve'
                    else 'Válida' end
        end as situacao_validade,
        (select max(k.data) from proposta_contato k where k.proposta_id = p.id) as ultimo_contato,
