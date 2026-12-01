@@ -184,7 +184,7 @@ async function novaOS(valores = {}, propostaId = null) {
 // ================================================================== detalhe da OS
 const ABAS = [
   ['dados', 'Dados'], ['escopo', 'Escopo'], ['cronograma', 'Cronograma'], ['prazos', 'Prazos'], ['andamento', 'Andamento'], ['tarefas', 'Tarefas'],
-  ['financeiro', 'Financeiro', eFinanceiro], ['processos', 'Documentos|Processos'], ['produtos', 'Produtos técnicos'],
+  ['financeiro', 'Financeiro'], ['processos', 'Documentos|Processos'], ['produtos', 'Produtos técnicos'],
   ['link', 'Link do cliente'], ['historico', 'Histórico'],
 ];
 

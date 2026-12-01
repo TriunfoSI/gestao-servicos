@@ -1,3 +1,4 @@
+import { secaoValoresReferencia } from './medicoes.js';
 import { sb, st, h, limpar, q, tabela, editarRegistro, botao, secao, carregarListas, NOME_PERFIL, etiqueta, abrirJanela, aviso } from '../base.js';
 
 const LISTAS = [
@@ -144,6 +145,7 @@ export async function paginaCadastros(el, aba) {
       ], equipe, { aoClicar: editarPessoa })),
     secaoCategorias,
     secaoAtividades,
+    await secaoValoresReferencia(recarregar),
     LISTAS.map(([t, titulo, campos], i) => h('details', { class: 'secao recolhivel' }, h('summary', {}, titulo, ' ', h('span', { class: 'contador' }, listas[i].length)),
       h('div', { class: 'acoes esquerda' }, botao('Incluir', () => editarRegistro({ titulo: 'item', tabela: t, campos: [...campos, { k: 'ativo', rotulo: 'Ativo', tipo: 'marcar', padrao: true }], depois: recarregar }))),
       tabela([...campos.map((c) => ({ rotulo: c.rotulo, k: c.k, classe: 'texto' })), { rotulo: 'Ativo', f: (r) => r.ativo === false ? 'Não' : 'Sim' }], listas[i],

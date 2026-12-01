@@ -1,5 +1,6 @@
 import { sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, fmtReais, editarRegistro, opcoesLista, cartao, botao,
-  secao, abrirJanela, formulario, hoje, chaveOS } from '../base.js';
+  secao, abrirJanela, formulario, hoje, chaveOS, eFinanceiro } from '../base.js';
+import { secaoMedicoes } from './medicoes.js';
 
 export const SIT_PARCELA = ['Em aberto', 'Nota fiscal emitida', 'Pendência', 'Pago', 'Cancelada'];
 const BANCOS = ['Santander', 'Bradesco', 'Itaú', 'Banco do Brasil', 'Caixa', 'Inter', 'Nubank'];
@@ -40,6 +41,9 @@ async function marcarPago(p, depois) {
 export async function abaFinanceiro(el, ctx) {
   const { os } = ctx;
   const recarregar = () => abaFinanceiro(el, ctx);
+  const medicoes = await secaoMedicoes(os, eFinanceiro() || ctx.podeEditar, recarregar);
+  // técnico: só as medições (parcelas, ajustes e custos são do financeiro/coordenação)
+  if (!eFinanceiro()) { limpar(el, medicoes); return; }
   const [resumo, parcelas, ajustes, custos] = await Promise.all([
     q(sb.from('v_os_financeiro').select('*').eq('os_id', os.id).maybeSingle()),
     q(sb.from('v_parcela').select('*').eq('os_id', os.id).order('numero', { nullsFirst: false }).order('id')),
@@ -133,7 +137,8 @@ export async function abaFinanceiro(el, ctx) {
         { rotulo: 'Serviço executado', k: 'tipo_servico' },
         { rotulo: 'Descrição', k: 'descricao', classe: 'texto' }, { rotulo: 'Valor', f: (c) => fmtReais(c.valor), classe: 'num', ord: (c) => Number(c.valor) },
         { rotulo: 'Situação', f: (c) => etiqueta(c.situacao) },
-      ], custos, { aoClicar: editarCusto, vazio: 'Nenhum custo registrado.' })));
+      ], custos, { aoClicar: editarCusto, vazio: 'Nenhum custo registrado.' })),
+    medicoes);
 }
 
 // ------------------------------------------------------------------ períodos rápidos
