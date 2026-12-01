@@ -8,8 +8,10 @@
 --   - Prazo de envio = data da solicitação + 3 dias úteis (sábados e
 --     domingos não contam; feriados ainda não).
 --   - Responsável padrão: Loretha.
---   - Quando a proposta passa a "Enviada", nasce uma tarefa para a
---     responsável: entrar em contato com o cliente 3 dias depois do envio.
+--   - Quando a proposta passa a "Enviada", nasce uma tarefa para o
+--     Ivanilson (parte comercial): entrar em contato com o cliente 3 dias
+--     depois do envio. Se ele não estiver no cadastro da equipe, a tarefa
+--     fica com o responsável pela proposta.
 --   - (o formulário público passa a criar propostas no script 21, depois
 --     de importar as propostas da planilha, para a numeração continuar)
 --   - Revisões atualizam a proposta: revisão Enviada -> proposta Enviada (com
@@ -154,7 +156,8 @@ begin
     insert into tarefa (descricao, responsavel_id, prazo, prioridade, proposta_id)
     values ('Entrar em contato com o cliente sobre a proposta ' || new.numero ||
             coalesce(' (' || nullif(concat_ws(' · ', new.contratante_nome, new.titulo), '') || ')', ''),
-            new.responsavel_id, coalesce(new.data_envio, (now() at time zone 'America/Sao_Paulo')::date) + 3, 'Média', new.id);
+            coalesce((select id from equipe where nome ilike 'Ivanilson%' and ativo order by id limit 1), new.responsavel_id),
+            coalesce(new.data_envio, (now() at time zone 'America/Sao_Paulo')::date) + 3, 'Média', new.id);
   end if;
   return null;
 end $$;
