@@ -1,4 +1,4 @@
-import { sb, st, h, limpar, q, tabela, etiqueta, fmtData, fmtReais, fmtDataHora, perfil, cartao, chaveOS, eGestor } from '../base.js';
+import { sb, st, h, limpar, q, tabela, etiqueta, fmtData, fmtReais, fmtDataHora, perfil, cartao, chaveOS, eGestor, eFinanceiro } from '../base.js';
 import { abrirTarefa, etiquetaTarefa, retornoParaMim } from './tarefas.js';
 
 // Situação automática da OS (calculada no banco pela visão v_os_situacao):
@@ -118,6 +118,9 @@ export async function paginaPainel(el) {
   // pedidos de proposta novos (formulário público): aviso para a coordenação
   const novasPropostas = eGestor() ? (await sb.from('v_proposta').select('id,numero,titulo,contratante_nome,data_solicitacao,prazo_envio,situacao_prazo')
     .eq('situacao', 'Solicitada').order('prazo_envio')).data || [] : [];
+  // propostas enviadas cuja validade vence nos próximos 7 dias
+  const validadeVencendo = eFinanceiro() ? (await sb.from('v_proposta').select('id,numero,titulo,contratante_nome,validade_ate')
+    .eq('situacao_validade', 'Vence em breve').order('validade_ate')).data || [] : [];
 
   const [todasOs, prazosTodos, tarefasResp, parcelasTodas, canceladas, retornos] = await Promise.all(
     [q(osQ), q(prazosQ), q(tarefasQ), parcelasQ ? q(parcelasQ) : [], q(canceladasQ), q(retornosQ)]);
@@ -213,9 +216,17 @@ export async function paginaPainel(el) {
     novasPropostas.length > 5 ? h('small', {}, `+ ${novasPropostas.length - 5} outras`) : null,
     h('a', { href: '#/propostas', class: 'btn pequeno' }, 'Ver propostas →')) : null;
 
+  const avisoValidade = validadeVencendo.length ? h('div', { class: 'alerta laranja proposta-aviso' },
+    h('strong', {}, validadeVencendo.length === 1 ? 'Proposta com validade vencendo:' : `${validadeVencendo.length} propostas com validade vencendo:`),
+    h('ul', {}, validadeVencendo.slice(0, 5).map((s) => h('li', {}, h('a', { href: `#/propostas/${s.id}` }, `${s.numero} · ${s.contratante_nome || ''}`),
+      ` · ${s.titulo}`, h('small', {}, ` · válida até ${fmtData(s.validade_ate)}`)))),
+    validadeVencendo.length > 5 ? h('small', {}, `+ ${validadeVencendo.length - 5} outras`) : null,
+    h('small', {}, 'Vale um contato com o cliente antes de vencer.')) : null;
+
   limpar(el,
     h('h1', {}, `Olá, ${st.eu.nome.split(' ')[0]}`),
     avisoPropostas,
+    avisoValidade,
     avisoRetorno,
     cartoes,
     h('div', { class: 'tres-quadros' },

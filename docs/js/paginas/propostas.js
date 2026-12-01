@@ -11,6 +11,8 @@ const MOTIVOS = ['Proposta Inicial', 'Alteração do valor', 'Alteração do esc
   'Alteração do valor │ Alteração do escopo técnico', 'Alteração do valor │ Alteração do dados contratante',
   'Alteração do valor │ Alteração do escopo técnico │ Alteração do dados contratante',
   'Alteração do escopo técnico │ Alteração do dados contratante', 'Outros'];
+export const MOTIVOS_PERDA = ['Preço', 'Prazo', 'Escolheu outra empresa', 'Cliente desistiu ou adiou o serviço', 'Sem retorno do cliente', 'Escopo não atende', 'Outro'];
+const FORMAS_CONTATO = ['Telefone', 'WhatsApp', 'E-mail', 'Reunião', 'Visita', 'Outro'];
 const GRUPOS = [['demanda', 'Documentação que gerou a demanda'], ['delimitacao', 'Delimitação da área (KMZ, mapa ou DWG)'], ['area', 'Matrícula ou outro documento da área']];
 const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
 const rev = (n) => 'REV' + String(n ?? 0).padStart(2, '0');
@@ -30,6 +32,14 @@ function prazoEnvio(p) {
   return h('span', { class: cls, title: p.situacao_prazo || '' }, fmtData(p.prazo_envio), p.situacao_prazo === 'Atrasada' ? ' (atrasada)' : p.situacao_prazo === 'Vence hoje' ? ' (hoje)' : '');
 }
 
+// validade das propostas enviadas: vermelho se vencida, laranja se vence em 7 dias
+function validade(p, curto) {
+  if (!p.validade_ate || p.situacao !== 'Enviada') return '';
+  const cls = p.situacao_validade === 'Vencida' ? 'txt-vermelho' : p.situacao_validade === 'Vence em breve' ? 'txt-amarelo' : 'txt-cinza';
+  const extra = p.situacao_validade === 'Vencida' ? ' (vencida)' : p.situacao_validade === 'Vence em breve' ? ' (vence em breve)' : '';
+  return h('span', { class: cls }, curto ? `validade ${fmtData(p.validade_ate)}${extra}` : fmtData(p.validade_ate) + extra);
+}
+
 // ================================================================== formulário da proposta
 const camposProposta = () => [
   { k: 'titulo', rotulo: 'Título da proposta', obrig: true, largura: 2 },
@@ -41,6 +51,9 @@ const camposProposta = () => [
   { k: 'subcategoria_id', rotulo: 'Subcategoria', tipo: 'opcoes', opcoes: () => opcoesLista('os_subcategoria') },
   { k: 'data_envio', rotulo: 'Data de envio', tipo: 'data', ajuda: 'Preenchida sozinha ao marcar "Enviada".' },
   { k: 'data_aceite', rotulo: 'Data do aceite', tipo: 'data' },
+  { k: 'validade_dias', rotulo: 'Validade (dias)', tipo: 'numero', padrao: 30, ajuda: 'Contados a partir da data de envio.' },
+  { k: 'motivo_perda', rotulo: 'Motivo da perda', tipo: 'opcoes', opcoes: MOTIVOS_PERDA, numerico: false, ajuda: 'Só quando a proposta não for aprovada.' },
+  { k: 'motivo_perda_detalhe', rotulo: 'Detalhe da perda', largura: 2 },
   { tipo: 'info', rotulo: 'Contratante' },
   { k: 'contratante_nome', rotulo: 'Nome / Razão social', largura: 2 },
   { k: 'contratante_cpf_cnpj', rotulo: 'CPF / CNPJ' },
@@ -130,6 +143,49 @@ function editarRevisao(p, registro, depois) {
   fechar = abrirJanela(nova ? 'Nova revisão' : `Alterar revisão ${rev(registro.numero)}`, form, { largo: true });
 }
 
+// proposta não aprovada: pede o motivo antes de gravar
+function registrarPerda(p, depois) {
+  let fechar;
+  const form = formulario([
+    { tipo: 'info', rotulo: `A proposta ${p.numero} será marcada como "Não aprovada". Qual foi o motivo?` },
+    { k: 'motivo_perda', rotulo: 'Motivo da perda', tipo: 'opcoes', opcoes: MOTIVOS_PERDA, numerico: false, obrig: true, largura: 2 },
+    { k: 'motivo_perda_detalhe', rotulo: 'Detalhe (opcional)', tipo: 'area', linhas: 2, ajuda: 'Ex.: valor da concorrente, o que o cliente disse.' },
+  ], { motivo_perda: p.motivo_perda, motivo_perda_detalhe: p.motivo_perda_detalhe }, {
+    rotuloSalvar: 'Marcar como Não aprovada',
+    aoSalvar: async (d) => {
+      await q(sb.from('proposta').update({ ...d, situacao: 'Não aprovada' }).eq('id', p.id));
+      aviso('Proposta marcada como Não aprovada.'); fechar(); window.dispatchEvent(new Event('propostas-alteradas')); depois();
+    },
+  });
+  fechar = abrirJanela('Proposta não aprovada', form);
+}
+
+// contato com o cliente (histórico)
+function editarContato(p, registro, depois) {
+  let fechar;
+  const novo = !registro?.id;
+  const form = formulario([
+    { k: 'data', rotulo: 'Data do contato', tipo: 'data', obrig: true, padrao: hoje() },
+    { k: 'forma', rotulo: 'Forma', tipo: 'opcoes', opcoes: FORMAS_CONTATO, numerico: false, obrig: true, padrao: 'Telefone' },
+    { k: 'resumo', rotulo: 'O que foi conversado', tipo: 'area', linhas: 3, obrig: true },
+    novo ? { k: 'proximo_contato', rotulo: 'Próximo contato em', tipo: 'data', ajuda: 'Se preencher, cria uma tarefa de contato para o Ivanilson nessa data.' } : null,
+    novo ? { tipo: 'info', rotulo: 'Ao registrar, a tarefa de contato em aberto desta proposta é concluída.' } : null,
+  ].filter(Boolean), registro || {}, {
+    rotuloSalvar: novo ? 'Registrar contato' : 'Salvar',
+    aoSalvar: async (d) => {
+      if (novo) await q(sb.from('proposta_contato').insert({ ...d, proposta_id: p.id }));
+      else await q(sb.from('proposta_contato').update(d).eq('id', registro.id));
+      aviso(novo ? (d.proximo_contato ? `Contato registrado. Próximo contato agendado para ${fmtData(d.proximo_contato)}.` : 'Contato registrado.') : 'Contato alterado.');
+      fechar(); depois();
+    },
+    aoExcluir: !novo && (eGestor() || registro.registrado_por_id === st.eu.id) ? async () => {
+      if (!(await confirmar('Excluir este registro de contato?'))) return;
+      await q(sb.from('proposta_contato').delete().eq('id', registro.id)); aviso('Excluído.'); fechar(); depois();
+    } : null,
+  });
+  fechar = abrirJanela(novo ? 'Registrar contato com o cliente' : 'Alterar contato', form, { largo: true });
+}
+
 // arquivos que o cliente enviou pelo formulário
 function arquivosDoPedido(token) {
   const caixa = h('div', {}, h('p', { class: 'carregando' }, 'Carregando arquivos…'));
@@ -154,9 +210,10 @@ function arquivosDoPedido(token) {
 // ================================================================== detalhe
 export async function paginaProposta(el, id) {
   id = Number(id);
-  const [p, revisoes] = await Promise.all([
+  const [p, revisoes, contatos] = await Promise.all([
     q(sb.from('v_proposta').select('*').eq('id', id).maybeSingle()),
     q(sb.from('proposta_revisao').select('*').eq('proposta_id', id).order('numero')),
+    q(sb.from('proposta_contato').select('*').eq('proposta_id', id).order('data', { ascending: false }).order('id', { ascending: false })),
   ]);
   if (!p) { limpar(el, h('div', { class: 'alerta erro' }, 'Proposta não encontrada.')); return; }
   p._revisoes = revisoes;
@@ -165,6 +222,7 @@ export async function paginaProposta(el, id) {
   const linha = (rotulo, valor) => valor ? [h('dt', {}, rotulo), h('dd', {}, valor)] : null;
   const dl = (...itens) => { const l = itens.filter(Boolean); return l.length ? h('dl', { class: 'detalhes' }, l) : h('p', { class: 'vazio' }, 'Não informado.'); };
   const mudarSituacao = h('select', { onchange: async (e) => {
+    if (e.target.value === 'Não aprovada') { e.target.value = p.situacao; registrarPerda(p, recarregar); return; }
     await q(sb.from('proposta').update({ situacao: e.target.value }).eq('id', id));
     aviso(e.target.value === 'Enviada' ? 'Proposta enviada. Criei a tarefa de contato com o cliente em 3 dias.' : 'Situação alterada.');
     window.dispatchEvent(new Event('propostas-alteradas')); recarregar();
@@ -178,17 +236,24 @@ export async function paginaProposta(el, id) {
       h('div', { class: 'situacoes' },
         h('div', {}, h('small', {}, 'Situação'), mudarSituacao),
         h('div', {}, h('small', {}, 'Valor'), h('strong', { class: 'valor-proposta' }, p.valor != null ? fmtReais(p.valor) : '—')),
-        h('div', {}, h('small', {}, 'Prazo de envio'), prazoEnvio(p) || '—'),
+        p.situacao === 'Enviada' && p.validade_ate ? h('div', {}, h('small', {}, 'Validade'), validade(p))
+          : h('div', {}, h('small', {}, 'Prazo de envio'), prazoEnvio(p) || '—'),
         h('div', {}, h('small', {}, 'Revisão atual'), revisoes.length ? rev(revisoes[revisoes.length - 1].numero) : '—'))),
     h('div', { class: 'acoes-topo', style: 'margin:.75rem 0' },
       botao('Alterar dados', () => editarProposta({ ...p }, recarregar), 'primario'),
       botao('Nova revisão', () => editarRevisao(p, null, recarregar)),
       p.os_id ? h('a', { class: 'btn', href: `#/os/${p.os_id}` }, `Abrir a OS ${p.os_numero || ''} →`)
         : eGestor() ? botao('Criar OS com estes dados', () => { location.hash = `#/os?nova=1&proposta=${id}`; }) : null),
+    p.situacao === 'Não aprovada' ? h('div', { class: 'alerta ' + (p.motivo_perda ? 'cinza' : 'laranja') },
+      p.motivo_perda ? [h('strong', {}, 'Motivo da perda: '), p.motivo_perda, p.motivo_perda_detalhe ? ` · ${p.motivo_perda_detalhe}` : '']
+        : 'Proposta não aprovada sem motivo informado.',
+      botao(p.motivo_perda ? 'Alterar motivo' : 'Informar motivo', () => registrarPerda(p, recarregar), 'pequeno')) : null,
     h('div', { class: 'grade-detalhe' },
       secao('Proposta', dl(linha('Nº', p.numero), linha('Data da solicitação', fmtData(p.data_solicitacao)),
         linha('Categoria', [p.categoria, p.subcategoria].filter(Boolean).join(' › ')), linha('Data de envio', fmtData(p.data_envio)),
-        linha('Data do aceite', fmtData(p.data_aceite)), linha('Observação', p.observacao))),
+        linha('Data do aceite', fmtData(p.data_aceite)),
+        p.data_envio ? linha('Validade', [`${p.validade_dias || 30} dias · até `, validade({ ...p, situacao: 'Enviada' })]) : null,
+        linha('Observação', p.observacao))),
       secao('Contratante', dl(linha('Nome / Razão social', p.contratante_nome), linha('CPF / CNPJ', p.contratante_cpf_cnpj),
         linha('Endereço', p.contratante_endereco), linha('E-mail', p.contratante_email), linha('Telefone', p.contratante_telefone))),
       secao('Contato / representante', dl(linha('Nome', p.contato_nome), linha('Cargo', p.contato_cargo), linha('E-mail', p.contato_email), linha('Telefone', p.contato_telefone))),
@@ -207,6 +272,14 @@ export async function paginaProposta(el, id) {
         { rotulo: 'Situação', k: 'situacao', f: (r) => etiqueta(r.situacao) },
         { rotulo: 'Aceite', k: 'data_aceite', f: (r) => fmtData(r.data_aceite) },
       ], revisoes, { aoClicar: (r) => editarRevisao(p, r, recarregar), vazio: 'Nenhuma revisão registrada. Ao enviar a proposta, registre a REV00.' })),
+    secao('Contatos com o cliente', botao('+ Registrar contato', () => editarContato(p, null, recarregar), 'pequeno'),
+      tabela([
+        { rotulo: 'Data', k: 'data', f: (c) => fmtData(c.data) },
+        { rotulo: 'Forma', k: 'forma' },
+        { rotulo: 'O que foi conversado', k: 'resumo', classe: 'texto', f: (c) => h('span', { class: 'pre' }, c.resumo) },
+        { rotulo: 'Registrado por', f: (c) => st.listas.equipe?.find((e) => e.id === c.registrado_por_id)?.nome || '' },
+        { rotulo: 'Próximo contato', k: 'proximo_contato', f: (c) => fmtData(c.proximo_contato) },
+      ], contatos, { aoClicar: (c) => editarContato(p, c, recarregar), vazio: 'Nenhum contato registrado. Registre aqui cada conversa com o cliente sobre esta proposta.' })),
     solic ? secao('Pedido recebido pelo formulário',
       h('p', { class: 'ajuda' }, `Enviado pelo cliente em ${fmtDataHora(solic.criado_em)}.`),
       solic.email_enviado_em
@@ -217,12 +290,12 @@ export async function paginaProposta(el, id) {
 // ================================================================== lista
 export async function paginaPropostas(el) {
   window.dispatchEvent(new Event('propostas-alteradas'));
-  const todas = await q(sb.from('v_proposta').select('id,numero,ano,sequencial,titulo,situacao,data_solicitacao,prazo_envio,situacao_prazo,data_envio,valor,categoria,subcategoria,contratante_nome,contratante_cpf_cnpj,local_denominacao,local_municipio,responsavel_iniciais,palavras_chave,os_numero')
+  const todas = await q(sb.from('v_proposta').select('id,numero,ano,sequencial,titulo,situacao,data_solicitacao,prazo_envio,situacao_prazo,data_envio,validade_ate,situacao_validade,motivo_perda,ultimo_contato,valor,categoria,subcategoria,contratante_nome,contratante_cpf_cnpj,local_denominacao,local_municipio,responsavel_iniciais,palavras_chave,os_numero')
     .order('ano', { ascending: false }).order('sequencial', { ascending: false }));
   const anoAtual = new Date().getFullYear();
   const anos = [...new Set(todas.map((p) => p.ano).filter(Boolean))].sort((a, b) => b - a);
   const filtroSit = h('select', {}, h('option', { value: '' }, 'Todas as situações'), h('option', { value: 'a_enviar' }, 'A enviar (Solicitada até Em revisão)'),
-    SIT_PROPOSTA.map((t) => h('option', { value: t }, t)));
+    h('option', { value: 'vencendo' }, 'Validade vencendo (7 dias)'), SIT_PROPOSTA.map((t) => h('option', { value: t }, t)));
   const filtroAno = h('select', {}, h('option', { value: '' }, 'Todos os anos'), anos.map((a) => h('option', { value: a, selected: a === anoAtual }, a)));
   const busca = h('input', { type: 'search', placeholder: 'Buscar por nº, título, contratante, CPF/CNPJ, local ou palavra-chave' });
   const area = h('div');
@@ -230,11 +303,15 @@ export async function paginaPropostas(el) {
   const aEnviar = todas.filter((p) => A_ENVIAR.includes(p.situacao));
   const atrasadas = aEnviar.filter((p) => p.situacao_prazo === 'Atrasada');
   const aprovadasAno = doAno.filter((p) => p.situacao === 'Aprovada');
+  const vencendo = todas.filter((p) => p.situacao_validade === 'Vence em breve');
+  const funil = h('div');
   function mostrar() {
     const b = semAcento(busca.value.trim());
     const ls = todas.filter((p) => (!filtroAno.value || String(p.ano) === filtroAno.value) &&
-      (!filtroSit.value || (filtroSit.value === 'a_enviar' ? A_ENVIAR.includes(p.situacao) : p.situacao === filtroSit.value)) &&
+      (!filtroSit.value || (filtroSit.value === 'a_enviar' ? A_ENVIAR.includes(p.situacao)
+        : filtroSit.value === 'vencendo' ? p.situacao_validade === 'Vence em breve' : p.situacao === filtroSit.value)) &&
       (!b || semAcento([p.numero, p.titulo, p.contratante_nome, p.contratante_cpf_cnpj, p.local_denominacao, p.local_municipio, p.palavras_chave].join(' ')).includes(b)));
+    limpar(funil, funilDoAno(todas.filter((p) => !filtroAno.value || String(p.ano) === filtroAno.value), filtroAno.value || 'todos os anos'));
     limpar(area, h('p', { class: 'contagem' }, `${ls.length} proposta(s)`),
       tabela([
         { k: 'numero', rotulo: 'Nº', ord: (p) => `${p.ano}-${String(p.sequencial).padStart(4, '0')}` },
@@ -244,7 +321,9 @@ export async function paginaPropostas(el) {
         { k: 'valor', rotulo: 'Valor', f: (p) => p.valor != null ? fmtReais(p.valor) : '', classe: 'num' },
         { k: 'prazo_envio', rotulo: 'Prazo de envio', f: prazoEnvio },
         { k: 'responsavel_iniciais', rotulo: 'Resp.' },
-        { k: 'situacao', rotulo: 'Situação', f: (p) => [etiqueta(p.situacao), p.os_numero ? h('small', { class: 'bloco' }, `OS ${p.os_numero}`) : null] },
+        { k: 'situacao', rotulo: 'Situação', f: (p) => [etiqueta(p.situacao), p.os_numero ? h('small', { class: 'bloco' }, `OS ${p.os_numero}`) : null,
+          p.situacao_validade && p.situacao_validade !== 'Válida' ? h('small', { class: 'bloco' }, validade(p, true)) : null,
+          p.situacao === 'Não aprovada' && p.motivo_perda ? h('small', { class: 'bloco txt-cinza' }, p.motivo_perda) : null] },
       ], ls, { aoClicar: (p) => { location.hash = `#/propostas/${p.id}`; }, vazio: 'Nenhuma proposta encontrada.' }));
   }
   [filtroSit, filtroAno].forEach((c) => { c.onchange = mostrar; }); busca.oninput = mostrar;
@@ -256,10 +335,43 @@ export async function paginaPropostas(el) {
     h('div', { class: 'cartoes quatro' },
       Object.assign(cartao('A enviar', aEnviar.length, `${aEnviar.filter((p) => p.situacao === 'Solicitada').length} solicitadas · clique para filtrar`, aEnviar.length ? 'laranja' : 'verde'), { onclick: filtrarPor('a_enviar'), className: 'cartao clicavel ' + (aEnviar.length ? 'laranja' : 'verde') }),
       Object.assign(cartao('Envio atrasado', atrasadas.length, 'passaram dos 3 dias úteis', atrasadas.length ? 'vermelho' : 'verde'), { onclick: filtrarPor('a_enviar'), className: 'cartao clicavel ' + (atrasadas.length ? 'vermelho' : 'verde') }),
-      cartao(`Propostas de ${anoAtual}`, doAno.length, `${doAno.filter((p) => p.situacao === 'Enviada').length} enviadas aguardando resposta`, 'azul'),
+      Object.assign(cartao('Validade vencendo', vencendo.length, 'enviadas, vencem nos próximos 7 dias', vencendo.length ? 'laranja' : 'verde'), { onclick: filtrarPor('vencendo'), className: 'cartao clicavel ' + (vencendo.length ? 'laranja' : 'verde') }),
       Object.assign(cartao(`Aprovadas em ${anoAtual}`, aprovadasAno.length, fmtReais(aprovadasAno.reduce((s, p) => s + Number(p.valor || 0), 0)) + ' em propostas aprovadas', 'verde'), { onclick: filtrarPor('Aprovada'), className: 'cartao clicavel verde' })),
+    funil,
     secao('Propostas', h('div', { class: 'filtros' }, busca, filtroSit, filtroAno), area));
   mostrar();
+}
+
+// funil: recebidas -> enviadas -> aprovadas / não aprovadas, com taxa e motivos da perda
+function funilDoAno(ls, rotuloAno) {
+  const soma = (l) => fmtReais(l.reduce((s, p) => s + Number(p.valor || 0), 0));
+  const enviadas = ls.filter((p) => p.data_envio || ['Enviada', 'Em revisão', 'Aprovada', 'Não aprovada'].includes(p.situacao));
+  const aprovadas = ls.filter((p) => p.situacao === 'Aprovada');
+  const perdidas = ls.filter((p) => p.situacao === 'Não aprovada');
+  const aguardando = ls.filter((p) => p.situacao === 'Enviada' || p.situacao === 'Em revisão');
+  const decididas = aprovadas.length + perdidas.length;
+  const taxa = decididas ? Math.round((aprovadas.length / decididas) * 100) : null;
+  const max = Math.max(ls.length, 1);
+  const barra = (rotulo, l, cor, extra) => h('div', { class: 'funil-linha' },
+    h('span', { class: 'funil-rotulo' }, rotulo),
+    h('div', { class: 'funil-trilho' }, h('div', { class: `funil-barra ${cor}`, style: `width:${Math.max((l.length / max) * 100, l.length ? 2 : 0)}%` })),
+    h('span', { class: 'funil-num' }, h('strong', {}, l.length), ` · ${soma(l)}`, extra ? h('small', { class: 'txt-cinza' }, ` ${extra}`) : null));
+  const motivos = {};
+  perdidas.forEach((p) => { const m = p.motivo_perda || 'Sem motivo informado'; motivos[m] = (motivos[m] || 0) + 1; });
+  return secao(`Funil de propostas · ${rotuloAno}`,
+    h('div', { class: 'funil' },
+      h('div', { class: 'funil-barras' },
+        barra('Recebidas', ls, 'azul'),
+        barra('Enviadas', enviadas, 'azul2'),
+        barra('Aguardando resposta', aguardando, 'amarelo'),
+        barra('Aprovadas', aprovadas, 'verde'),
+        barra('Não aprovadas', perdidas, 'vermelho')),
+      h('div', { class: 'funil-resumo' },
+        h('div', { class: 'funil-taxa' }, h('small', {}, 'Taxa de aprovação'), h('strong', {}, taxa == null ? '—' : `${taxa}%`),
+          h('small', {}, decididas ? `${aprovadas.length} de ${decididas} propostas com resposta` : 'nenhuma proposta com resposta')),
+        h('div', {}, h('small', {}, 'Motivos da perda'), perdidas.length
+          ? h('ul', { class: 'funil-motivos' }, Object.entries(motivos).sort((a, b) => b[1] - a[1]).map(([m, n]) => h('li', {}, m, h('strong', {}, n))))
+          : h('p', { class: 'vazio' }, 'Nenhuma proposta perdida.')))));
 }
 
 // ================================================================== importar para a OS
