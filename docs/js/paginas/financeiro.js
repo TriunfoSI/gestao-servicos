@@ -1,4 +1,4 @@
-import { sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, fmtReais, editarRegistro, opcoesLista, cartao, botao,
+import { sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, fmtReais, editarRegistro, opcoesLista, cartao, botao, enterAvancaCampo,
   secao, abrirJanela, formulario, hoje, chaveOS, eFinanceiro } from '../base.js';
 import { secaoMedicoes } from './medicoes.js';
 
@@ -34,6 +34,7 @@ async function marcarPago(p, depois) {
     await q(sb.from('parcela').update({ ...d, situacao: 'Pago' }).eq('id', p.id));
     aviso('Pagamento registrado.'); fechar(); depois();
   } });
+  enterAvancaCampo(form);
   fechar = abrirJanela(`Registrar pagamento — ${fmtReais(p.valor)}`, form);
 }
 

@@ -203,6 +203,22 @@ export function formulario(campos, valores = {}, { aoSalvar, aoExcluir, rotuloSa
   return form;
 }
 
+// Enter passa para o próximo campo do formulário; no último, vai para o botão de salvar
+// (Enter no botão confirma). Caixas de texto grandes continuam aceitando Enter para nova linha.
+export function enterAvancaCampo(form) {
+  form.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.shiftKey || e.ctrlKey || e.altKey) return;
+    const alvo = e.target;
+    if (!['INPUT', 'SELECT'].includes(alvo.tagName)) return;
+    e.preventDefault();
+    const campos = [...form.querySelectorAll('input, select, textarea, button[type=submit]')]
+      .filter((x) => !x.disabled && x.type !== 'hidden' && x.offsetParent !== null);
+    const prox = campos[campos.indexOf(alvo) + 1];
+    if (prox) { prox.focus(); if (prox.select && prox.tagName === 'INPUT' && prox.type === 'text') prox.select(); }
+  });
+  return form;
+}
+
 // Abre um formulário em janela para incluir/alterar um registro de uma tabela
 // excluir: função própria para o botão Excluir (recebe a função que fecha a janela)
 export function editarRegistro({ titulo, tabela, campos, registro, extras = {}, depois, podeExcluir = true, antesDeSalvar, excluir }) {
