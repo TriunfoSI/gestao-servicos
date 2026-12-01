@@ -32,7 +32,7 @@ const valorNaData = (base, data) => base?.valores.find((v) => !data || v.vigente
 async function editarDemanda(d, os, depois) {
   const bs = await bases();
   if (d?.medicao_id) {   // já medida: só leitura
-    abrirJanela(`Serviço/atividade de ${fmtData(d.data)}`, h('div', {},
+    abrirJanela(`Serviço | Atividade de ${fmtData(d.data)}`, h('div', {},
       h('div', { class: 'alerta' }, `Este serviço/atividade está na medição nº ${d.medicao_numero} (${d.situacao.toLowerCase()}). Para alterá-lo, ${d.situacao === 'Paga' ? 'desfaça a baixa e ' : ''}cancele a medição.`),
       h('dl', { class: 'detalhes' },
         h('dt', {}, 'Data'), h('dd', {}, fmtData(d.data)),
@@ -68,7 +68,7 @@ async function editarDemanda(d, os, depois) {
     { k: 'hora_fim', rotulo: 'Término (hora)', tipo: 'hora', obrig: true },
     { k: 'descricao', rotulo: 'Descrição', tipo: 'area', obrig: true, linhas: 2 },
   ], d ? { ...d, hora_inicio: hora(d.hora_inicio), hora_fim: hora(d.hora_fim) } : {}, {
-    rotuloSalvar: d ? 'Salvar' : 'Incluir serviço/atividade',
+    rotuloSalvar: d ? 'Salvar' : 'Incluir Serviço | Atividade',
     aoSalvar: async (dados) => {
       const custos = [...linhasCusto.children].map((l) => l.ler()).filter((c) => c.tipo || c.valor);
       let id = d?.id;
@@ -109,7 +109,7 @@ async function editarDemanda(d, os, depois) {
     h('div', {}, h('button', { type: 'button', class: 'btn pequeno', onclick: () => { novaLinhaCusto(); linhasCusto.lastChild.querySelector('input').focus(); } }, '+ incluir custo')));
   form.querySelector('.grade-form').append(blocoCustos, h('div', { class: 'campo largo' }, previa));
   atualizarPrevia();
-  fechar = abrirJanela(d ? 'Alterar serviço/atividade' : 'Incluir serviço/atividade', form, { largo: true });
+  fechar = abrirJanela(d ? 'Alterar Serviço | Atividade' : 'Incluir Serviço | Atividade', form, { largo: true });
 }
 
 // ------------------------------------------------------------------ gerar medição
@@ -213,7 +213,7 @@ export async function secaoMedicoes(os, podeMedir, recarregar) {
       cartao('Aguardando pagamento', fmtReais(soma(abertas, (m) => m.valor_total)), `${abertas.length} medição(ões)`, abertas.length ? 'laranja' : ''),
       cartao('Pago', fmtReais(soma(pagas, (m) => m.valor_total)), `${pagas.length} medição(ões)`, 'verde')),
     secao('Serviços | Atividades',
-      botao('Incluir demanda', () => editarDemanda(null, os, recarregar), 'primario'),
+      botao('Incluir Serviço | Atividade', () => editarDemanda(null, os, recarregar), 'primario'),
       h('div', { class: 'filtros' }, filtro),
       areaDemandas),
     secao('Medições geradas',
