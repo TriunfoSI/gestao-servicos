@@ -32,8 +32,8 @@ const valorNaData = (base, data) => base?.valores.find((v) => !data || v.vigente
 async function editarDemanda(d, os, depois) {
   const bs = await bases();
   if (d?.medicao_id) {   // já medida: só leitura
-    abrirJanela(`Demanda de ${fmtData(d.data)}`, h('div', {},
-      h('div', { class: 'alerta' }, `Esta demanda está na medição nº ${d.medicao_numero} (${d.situacao.toLowerCase()}). Para alterá-la, ${d.situacao === 'Paga' ? 'desfaça a baixa e ' : ''}cancele a medição.`),
+    abrirJanela(`Serviço/atividade de ${fmtData(d.data)}`, h('div', {},
+      h('div', { class: 'alerta' }, `Este serviço/atividade está na medição nº ${d.medicao_numero} (${d.situacao.toLowerCase()}). Para alterá-lo, ${d.situacao === 'Paga' ? 'desfaça a baixa e ' : ''}cancele a medição.`),
       h('dl', { class: 'detalhes' },
         h('dt', {}, 'Data'), h('dd', {}, fmtData(d.data)),
         h('dt', {}, 'Horário'), h('dd', {}, `${hora(d.hora_inicio)} às ${hora(d.hora_fim)} (${fmtHoras(d.minutos)})`),
@@ -68,7 +68,7 @@ async function editarDemanda(d, os, depois) {
     { k: 'hora_fim', rotulo: 'Término (hora)', tipo: 'hora', obrig: true },
     { k: 'descricao', rotulo: 'Descrição', tipo: 'area', obrig: true, linhas: 2 },
   ], d ? { ...d, hora_inicio: hora(d.hora_inicio), hora_fim: hora(d.hora_fim) } : {}, {
-    rotuloSalvar: d ? 'Salvar' : 'Incluir demanda',
+    rotuloSalvar: d ? 'Salvar' : 'Incluir serviço/atividade',
     aoSalvar: async (dados) => {
       const custos = [...linhasCusto.children].map((l) => l.ler()).filter((c) => c.tipo || c.valor);
       let id = d?.id;
@@ -76,12 +76,12 @@ async function editarDemanda(d, os, depois) {
       else id = (await q(sb.from('demanda').insert({ ...dados, os_id: os.id }).select('id').single())).id;
       if (d) await q(sb.from('demanda_custo').delete().eq('demanda_id', id));
       if (custos.length) await q(sb.from('demanda_custo').insert(custos.map((c) => ({ ...c, demanda_id: id }))));
-      aviso(d ? 'Demanda alterada.' : 'Demanda incluída.'); fechar(); depois();
+      aviso(d ? 'Serviço/atividade alterado.' : 'Serviço/atividade incluído.'); fechar(); depois();
     },
     aoExcluir: d ? async () => {
-      if (!(await confirmar('Excluir esta demanda? Isso não pode ser desfeito.'))) return;
+      if (!(await confirmar('Excluir este serviço/atividade? Isso não pode ser desfeito.'))) return;
       await q(sb.from('demanda').delete().eq('id', d.id));
-      aviso('Demanda excluída.'); fechar(); depois();
+      aviso('Serviço/atividade excluído.'); fechar(); depois();
     } : null,
   });
   const c = form.ctrls;
@@ -104,12 +104,12 @@ async function editarDemanda(d, os, depois) {
   ['data', 'base_id', 'hora_inicio', 'hora_fim'].forEach((k) => { c[k].addEventListener('input', atualizarPrevia); c[k].addEventListener('change', atualizarPrevia); });
   (d?.custos || []).forEach(novaLinhaCusto);
   const blocoCustos = h('div', { class: 'campo largo' }, h('span', {}, 'Outros custos'),
-    h('small', {}, 'Combustível, pedágio, alimentação etc. Entram somados no valor da demanda.'),
+    h('small', {}, 'Combustível, pedágio, alimentação etc. Entram somados no valor do serviço/atividade.'),
     linhasCusto,
     h('div', {}, h('button', { type: 'button', class: 'btn pequeno', onclick: () => { novaLinhaCusto(); linhasCusto.lastChild.querySelector('input').focus(); } }, '+ incluir custo')));
   form.querySelector('.grade-form').append(blocoCustos, h('div', { class: 'campo largo' }, previa));
   atualizarPrevia();
-  fechar = abrirJanela(d ? 'Alterar demanda' : 'Incluir demanda', form, { largo: true });
+  fechar = abrirJanela(d ? 'Alterar serviço/atividade' : 'Incluir serviço/atividade', form, { largo: true });
 }
 
 // ------------------------------------------------------------------ gerar medição
@@ -132,7 +132,7 @@ async function gerarMedicao(os, aMedir, depois) {
   const atualizar = () => {
     const ds = aMedir.filter((d) => (!c.de.value || d.data >= c.de.value) && (!c.ate.value || d.data <= c.ate.value));
     limpar(lista, ds.length
-      ? [h('p', {}, `Entram ${ds.length} demanda(s): ${fmtHoras(soma(ds, (d) => d.minutos))} de trabalho, `,
+      ? [h('p', {}, `Entram ${ds.length} serviço(s)/atividade(s): ${fmtHoras(soma(ds, (d) => d.minutos))} de trabalho, `,
           `${fmtReais(soma(ds, (d) => d.valor_horas))} em horas + ${fmtReais(soma(ds, (d) => d.valor_custos))} em custos = `,
           h('strong', {}, fmtReais(soma(ds, (d) => d.valor_total)))),
         tabela([
@@ -140,14 +140,14 @@ async function gerarMedicao(os, aMedir, depois) {
           { rotulo: 'Base', k: 'base' }, { rotulo: 'Descrição', k: 'descricao', classe: 'texto' },
           { rotulo: 'Total', f: (d) => fmtReais(d.valor_total), classe: 'num' },
         ], ds)]
-      : h('p', { class: 'alerta' }, 'Nenhuma demanda a medir neste período.'));
+      : h('p', { class: 'alerta' }, 'Nenhum serviço/atividade a medir neste período.'));
     form.querySelector('button[type=submit]').disabled = !ds.length;
   };
   [c.de, c.ate].forEach((x) => x.addEventListener('change', atualizar));
   form.querySelector('.grade-form').append(h('div', { class: 'campo largo' }, lista));
   atualizar();
   fechar = abrirJanela(`Gerar medição — OS ${os.numero || ''}`, h('div', {},
-    h('p', { class: 'ajuda' }, 'Escolha o período: entram todas as demandas ainda não medidas com data dentro dele. A medição gera uma parcela em aberto no Financeiro, que fica aguardando a baixa do pagamento.'),
+    h('p', { class: 'ajuda' }, 'Escolha o período: entram todos os serviços/atividades ainda não medidos com data dentro dele. A medição gera uma parcela em aberto no Financeiro, que fica aguardando a baixa do pagamento.'),
     form), { largo: true });
 }
 
@@ -159,7 +159,7 @@ function darBaixa(m, depois) {
     { k: 'nota_fiscal', rotulo: 'Nota fiscal' },
   ], m, { rotuloSalvar: 'Confirmar pagamento', aoSalvar: async (x) => {
     await q(sb.rpc('baixar_medicao', { p_id: m.id, p_paga: true, p_data: x.data, p_banco: x.banco, p_nota_fiscal: x.nota_fiscal }));
-    aviso('Pagamento registrado. A medição e as demandas dela estão pagas.'); fechar(); depois();
+    aviso('Pagamento registrado. A medição e os serviços/atividades dela estão pagos.'); fechar(); depois();
   } });
   fechar = abrirJanela(`Dar baixa — medição nº ${m.numero} (${fmtReais(m.valor_total)})`, form);
 }
@@ -173,7 +173,7 @@ export async function secaoMedicoes(os, podeMedir, recarregar) {
   const aMedir = demandas.filter((d) => !d.medicao_id);
   const abertas = medicoes.filter((m) => m.situacao === 'Em aberto'), pagas = medicoes.filter((m) => m.situacao === 'Paga');
 
-  const filtro = h('select', { title: 'Mostrar' }, [['', 'Todas as demandas'], ['A medir', 'A medir'], ['Aguardando pagamento', 'Aguardando pagamento'], ['Paga', 'Pagas']]
+  const filtro = h('select', { title: 'Mostrar' }, [['', 'Todos os serviços/atividades'], ['A medir', 'A medir'], ['Aguardando pagamento', 'Aguardando pagamento'], ['Paga', 'Pagas']]
     .map(([v, t]) => h('option', { value: v }, t)));
   const areaDemandas = h('div');
   const mostrarDemandas = () => limpar(areaDemandas, tabela([
@@ -188,7 +188,7 @@ export async function secaoMedicoes(os, podeMedir, recarregar) {
     { rotulo: 'Medição', f: (d) => d.medicao_numero ? `nº ${d.medicao_numero}` : '—', ord: (d) => d.medicao_numero },
     { rotulo: 'Situação', f: (d) => etiqueta(d.situacao), k: 'situacao' },
   ], demandas.filter((d) => !filtro.value || d.situacao === filtro.value),
-  { aoClicar: (d) => editarDemanda(d, os, recarregar), vazio: filtro.value ? 'Nenhuma demanda nesta situação.' : 'Nenhuma demanda lançada.' }));
+  { aoClicar: (d) => editarDemanda(d, os, recarregar), vazio: filtro.value ? 'Nenhum serviço/atividade nesta situação.' : 'Nenhum serviço/atividade lançado.' }));
   filtro.addEventListener('change', mostrarDemandas);
   mostrarDemandas();
 
@@ -197,31 +197,31 @@ export async function secaoMedicoes(os, podeMedir, recarregar) {
     podeMedir && m.situacao === 'Em aberto' ? [
       h('button', { class: 'btn pequeno primario', onclick: () => darBaixa(m, recarregar) }, 'Dar baixa'),
       h('button', { class: 'btn pequeno', onclick: async () => {
-        if (!(await confirmar(`Cancelar a medição nº ${m.numero}? As ${m.qtd_demandas} demandas dela voltam para "A medir" e a parcela dela sai do Financeiro.`))) return;
+        if (!(await confirmar(`Cancelar a medição nº ${m.numero}? Os ${m.qtd_demandas} serviços/atividades dela voltam para "A medir" e a parcela dela sai do Financeiro.`))) return;
         await q(sb.rpc('cancelar_medicao', { p_id: m.id })); aviso('Medição cancelada.'); recarregar();
       } }, 'Cancelar')] : null,
     podeMedir && m.situacao === 'Paga' ? h('button', { class: 'btn pequeno', onclick: async () => {
-      if (!(await confirmar(`Desfazer a baixa da medição nº ${m.numero}? Ela e as demandas dela voltam a aguardar pagamento.`))) return;
+      if (!(await confirmar(`Desfazer a baixa da medição nº ${m.numero}? Ela e os serviços/atividades dela voltam a aguardar pagamento.`))) return;
       await q(sb.rpc('baixar_medicao', { p_id: m.id, p_paga: false })); aviso('Baixa desfeita.'); recarregar();
     } }, 'Desfazer baixa') : null);
 
   return h('div', { class: 'medicoes' },
     h('h2', { class: 'titulo-bloco' }, 'Medições'),
-    h('p', { class: 'ajuda' }, 'Para OS pagas por medição: lance cada demanda (horas × valor de referência da base de cálculo + outros custos). Depois gere a medição de um período; ela fica em aberto até a baixa do pagamento.'),
+    h('p', { class: 'ajuda' }, 'Para OS pagas por medição: lance cada serviço/atividade (horas × valor de referência da base de cálculo + outros custos). Depois gere a medição de um período; ela fica em aberto até a baixa do pagamento.'),
     h('div', { class: 'cartoes' },
-      cartao('A medir', fmtReais(soma(aMedir, (d) => d.valor_total)), `${aMedir.length} demanda(s) · ${fmtHoras(soma(aMedir, (d) => d.minutos))}`, aMedir.length ? 'amarelo' : ''),
+      cartao('A medir', fmtReais(soma(aMedir, (d) => d.valor_total)), `${aMedir.length} serviço(s)/atividade(s) · ${fmtHoras(soma(aMedir, (d) => d.minutos))}`, aMedir.length ? 'amarelo' : ''),
       cartao('Aguardando pagamento', fmtReais(soma(abertas, (m) => m.valor_total)), `${abertas.length} medição(ões)`, abertas.length ? 'laranja' : ''),
       cartao('Pago', fmtReais(soma(pagas, (m) => m.valor_total)), `${pagas.length} medição(ões)`, 'verde')),
-    secao('Demandas',
+    secao('Serviços | Atividades',
       botao('Incluir demanda', () => editarDemanda(null, os, recarregar), 'primario'),
       h('div', { class: 'filtros' }, filtro),
       areaDemandas),
     secao('Medições geradas',
-      podeMedir ? botao('Gerar medição', () => aMedir.length ? gerarMedicao(os, aMedir, recarregar) : aviso('Não há demandas a medir.', 'erro'), 'primario') : null,
+      podeMedir ? botao('Gerar medição', () => aMedir.length ? gerarMedicao(os, aMedir, recarregar) : aviso('Não há serviços/atividades a medir.', 'erro'), 'primario') : null,
       tabela([
         { rotulo: 'Nº', k: 'numero' },
         { rotulo: 'Período', f: (m) => `${fmtData(m.periodo_inicio)} a ${fmtData(m.periodo_fim)}`, ord: (m) => m.periodo_inicio },
-        { rotulo: 'Demandas', k: 'qtd_demandas' },
+        { rotulo: 'Serviços | Atividades', k: 'qtd_demandas' },
         { rotulo: 'Horas', f: (m) => fmtHoras(m.minutos), ord: (m) => m.minutos },
         { rotulo: 'Valor', f: (m) => fmtReais(m.valor_total), classe: 'num', ord: (m) => Number(m.valor_total) },
         { rotulo: 'Pagamento previsto', f: (m) => fmtData(m.data_pagamento_prevista), ord: (m) => m.data_pagamento_prevista },
@@ -291,7 +291,7 @@ export async function abrirPdfMedicao(id) {
   <dt>Responsável</dt><dd>${esc(os.responsavel_nome)}</dd><dt>Situação</dt><dd>${m.situacao === 'Paga'
     ? `<span class="situacao paga">Paga em ${fmtData(m.data_pagamento)}</span>` : '<span class="situacao aberta">Pagamento em aberto</span>'}</dd>
 </dl>
-<h2>Demandas</h2>
+<h2>Serviços | Atividades</h2>
 <table><thead><tr><th>Data</th><th>Início</th><th>Término</th><th class="num">Horas</th><th>Base de cálculo</th><th>Descrição</th><th class="num">Valor/h</th><th class="num">Valor</th></tr></thead>
 <tbody>${demandas.map((d) => `<tr><td class="nw">${fmtData(d.data)}</td><td>${hora(d.hora_inicio)}</td><td>${hora(d.hora_fim)}</td><td class="num">${fmtHoras(d.minutos)}</td>
   <td>${esc(d.base)}</td><td>${esc(d.descricao)}</td><td class="num">${fmtReais(d.valor_hora)}</td><td class="num">${fmtReais(d.valor_horas)}</td></tr>`).join('')}</tbody>
@@ -321,12 +321,12 @@ export async function secaoValoresReferencia(recarregar) {
     const form = formulario([
       { k: 'valor_hora', rotulo: 'Valor por hora (R$)', tipo: 'dinheiro', obrig: true },
       { k: 'vigente_desde', rotulo: 'Vale a partir de', tipo: 'data', obrig: true, padrao: hoje(),
-        ajuda: 'Demandas com data a partir deste dia usam este valor. As anteriores continuam com o valor antigo.' },
+        ajuda: 'Serviços/atividades com data a partir deste dia usam este valor. As anteriores continuam com o valor antigo.' },
       { k: 'observacao', rotulo: 'Observação', largura: 2 },
     ], v || {}, { aoSalvar: async (x) => {
       if (v) await q(sb.from('valor_referencia').update(x).eq('id', v.id));
       else await q(sb.from('valor_referencia').insert({ ...x, base_id: base.id }));
-      aviso('Valor salvo. Demandas já medidas não mudam.'); fechar(); recarregar();
+      aviso('Valor salvo. Serviços/atividades já medidos não mudam.'); fechar(); recarregar();
     }, aoExcluir: v ? async () => {
       if (!(await confirmar('Excluir este valor de referência?'))) return;
       await q(sb.from('valor_referencia').delete().eq('id', v.id)); aviso('Excluído.'); fechar(); recarregar();
@@ -344,7 +344,7 @@ export async function secaoValoresReferencia(recarregar) {
   };
   return h('details', { class: 'secao recolhivel', open: true },
     h('summary', {}, 'Valores de referência das medições ', h('span', { class: 'contador' }, bs.length)),
-    h('p', { class: 'ajuda' }, 'Valor por hora de cada base de cálculo. Quando o valor mudar, inclua um valor novo com a data a partir da qual ele vale: as demandas anteriores continuam calculadas pelo valor antigo, e as medições já geradas não mudam.'),
+    h('p', { class: 'ajuda' }, 'Valor por hora de cada base de cálculo. Quando o valor mudar, inclua um valor novo com a data a partir da qual ele vale: os serviços/atividades anteriores continuam calculados pelo valor antigo, e as medições já geradas não mudam.'),
     pode ? h('div', { class: 'acoes esquerda' }, botao('Incluir base de cálculo', () => editarBase(null))) : null,
     bs.map((b) => h('div', { class: 'categoria-linha' },
       h('div', { class: 'secao-topo' },
@@ -355,5 +355,5 @@ export async function secaoValoresReferencia(recarregar) {
         { rotulo: 'Valor por hora', f: (v) => fmtReais(v.valor_hora), classe: 'num' },
         { rotulo: 'Situação', f: (v) => v === b.valores.find((x) => x.vigente_desde <= hoje()) ? etiqueta('Vigente') : (v.vigente_desde > hoje() ? etiqueta('Futuro') : h('span', { class: 'txt-cinza' }, 'anterior')) },
         { rotulo: 'Observação', k: 'observacao', classe: 'texto' },
-      ], b.valores, { aoClicar: pode ? (v) => editarValor(v, b) : null, vazio: 'Nenhum valor cadastrado: sem ele não dá para lançar demandas desta base.' }))));
+      ], b.valores, { aoClicar: pode ? (v) => editarValor(v, b) : null, vazio: 'Nenhum valor cadastrado: sem ele não dá para lançar serviços/atividades desta base.' }))));
 }
