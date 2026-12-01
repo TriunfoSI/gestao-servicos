@@ -311,3 +311,21 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
 .valor-proposta { font-size: 1.1rem; color: var(--marca); }
 .importar-proposta { background: var(--marca-clara); border-radius: 8px; padding: .6rem .8rem; margin-bottom: 1rem; }
 .situacoes select { width: auto; padding: .25rem .4rem; }
+
+/* propostas: funil, perda, contatos */
+.alerta.cinza { background: var(--cinza-f); color: var(--texto); }
+.funil { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 1.5rem; align-items: start; }
+@media (max-width: 800px) { .funil { grid-template-columns: 1fr; } }
+.funil-linha { display: grid; grid-template-columns: 150px minmax(0, 1fr) 190px; gap: .6rem; align-items: center; margin: .35rem 0; font-size: .92rem; }
+@media (max-width: 600px) { .funil-linha { grid-template-columns: 110px minmax(0, 1fr); } .funil-num { grid-column: 2; } }
+.funil-rotulo { color: var(--suave); }
+.funil-trilho { background: var(--cinza-f); border-radius: 4px; height: 14px; overflow: hidden; }
+.funil-barra { height: 100%; border-radius: 4px; }
+.funil-barra.azul { background: var(--azul); } .funil-barra.azul2 { background: #5b8fd0; } .funil-barra.amarelo { background: #d9a227; }
+.funil-barra.verde { background: var(--verde); } .funil-barra.vermelho { background: var(--vermelho); }
+.funil-resumo { display: flex; flex-direction: column; gap: 1rem; }
+.funil-resumo small { display: block; color: var(--suave); }
+.funil-taxa strong { display: block; font-size: 2rem; color: var(--marca); line-height: 1.1; }
+.funil-motivos { list-style: none; margin: .3rem 0 0; padding: 0; font-size: .92rem; }
+.funil-motivos li { display: flex; justify-content: space-between; gap: .5rem; padding: .2rem 0; border-bottom: 1px solid var(--linha); }
+.funil-caixa summary { font-size: 1.05rem; }
