@@ -338,3 +338,15 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
 .previa-medicao { background: var(--marca-clara); border-radius: 8px; padding: .55rem .75rem; font-size: .95rem; }
 .acoes-linha { display: inline-flex; gap: .3rem; flex-wrap: wrap; }
 .txt-vermelho { color: #b42318; }
+
+/* Incluir parcelas: tipo de pagamento */
+.rotulo-tipo { margin: 0 0 .4rem; font-weight: 600; font-size: .9rem; }
+.tipos-pagamento { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-bottom: 1rem; }
+.tipo-pagamento { display: flex; gap: .5rem; align-items: flex-start; border: 1px solid var(--linha); border-radius: 8px; padding: .6rem .7rem; cursor: pointer; }
+.tipo-pagamento input { width: auto; margin-top: .2rem; }
+.tipo-pagamento span { display: flex; flex-direction: column; gap: .15rem; }
+.tipo-pagamento small { color: var(--suave); font-size: .8rem; }
+.tipo-pagamento:has(input:checked) { border-color: var(--marca); background: var(--marca-clara); }
+.marcar-campo label.marcar { display: flex; gap: .4rem; align-items: center; font-weight: 400; }
+.tabela-edicao tfoot th { border-top: 2px solid var(--linha); border-bottom: 0; text-transform: none; font-size: .88rem; color: var(--texto); padding: .45rem .3rem; }
+@media (max-width: 700px) { .tipos-pagamento { grid-template-columns: 1fr; } }

@@ -7,7 +7,7 @@ const BANCOS = ['Santander', 'Bradesco', 'Itaú', 'Banco do Brasil', 'Caixa', 'I
 const TIPOS_CUSTO = ['Terceiros', 'Deslocamento', 'Taxa de órgão', 'Material', 'Laboratório', 'Outro'];
 
 export function editarParcela(registro, osId, depois) {
-  editarRegistro({ titulo: 'parcela', tabela: 'parcela', registro, extras: registro ? {} : { os_id: osId }, depois,
+  editarRegistro({ titulo: 'parcela', tabela: 'parcela', registro, extras: registro?.id ? {} : { os_id: osId }, depois,
     antesDeSalvar: (d) => { if (d.situacao === 'Pago' && !d.data_pagamento) d.data_pagamento = hoje(); if (registro?.revisar_migracao) d.revisar_migracao = null; return d; },
     campos: [
       { k: 'numero', rotulo: 'Parcela nº', tipo: 'numero' },
@@ -35,6 +35,156 @@ async function marcarPago(p, depois) {
     aviso('Pagamento registrado.'); fechar(); depois();
   } });
   fechar = abrirJanela(`Registrar pagamento — ${fmtReais(p.valor)}`, form);
+}
+
+// ------------------------------------------------------------------ incluir parcelas: valor fixo, variável (%) ou manual
+const TIPOS_PAGAMENTO = [
+  ['fixo', 'Valor fixo', 'O valor total é dividido igualmente pela quantidade de parcelas.'],
+  ['variavel', 'Variável (%)', 'Você define quantos % do valor total cada parcela representa.'],
+  ['manual', 'Manual', 'Inclui uma parcela por vez, digitando o valor (como era antes).'],
+];
+const fmtPct = (v) => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
+const numeroBR = (v) => Number(String(v ?? '').replace(',', '.'));
+// mesma data n meses depois (31/01 + 1 mês = 28 ou 29/02)
+function maisMeses(data, n) {
+  if (!data) return '';
+  const [a, m, d] = data.split('-').map(Number);
+  const ultimo = new Date(a, m + n, 0).getDate();
+  return new Date(a, m - 1 + n, Math.min(d, ultimo)).toLocaleDateString('sv-SE');
+}
+
+// Acerta o "de N" (total de parcelas) de todas as parcelas numeradas da OS
+async function acertarTotalParcelas(osId) {
+  const ls = await q(sb.from('parcela').select('numero').eq('os_id', osId).not('numero', 'is', null));
+  const total = Math.max(0, ...ls.map((p) => p.numero));
+  if (total) await q(sb.from('parcela').update({ total_parcelas: total }).eq('os_id', osId).not('numero', 'is', null));
+}
+
+async function incluirParcelas(os, parcelas, depois) {
+  // parcelas de medição não têm número e não entram aqui
+  const numeradas = parcelas.filter((p) => p.numero != null);
+  const abertas = numeradas.filter((p) => p.situacao === 'Em aberto');
+  const { data: prop } = await sb.from('proposta').select('numero,valor').eq('os_id', os.id).not('valor', 'is', null)
+    .order('id', { ascending: false }).limit(1);
+  const proposta = prop?.[0];
+
+  let tipo = 'fixo', pcts = [], datas = [], fechar;
+  const radios = h('div', { class: 'tipos-pagamento' }, TIPOS_PAGAMENTO.map(([v, t, d]) =>
+    h('label', { class: 'tipo-pagamento' }, h('input', { type: 'radio', name: 'tipo_pagamento', value: v, checked: v === tipo,
+      onchange: () => { tipo = v; pcts = []; desenhar(); } }), h('span', {}, h('b', {}, t), h('small', {}, d)))));
+
+  const inTotal = h('input', { type: 'number', step: '0.01', min: '0', value: proposta?.valor ?? '' });
+  const inQtd = h('input', { type: 'number', step: '1', min: '1', max: '120', value: '' });
+  const inData = h('input', { type: 'date' });
+  const substituir = h('input', { type: 'checkbox', checked: abertas.length > 0 });
+  const previa = h('div', {});
+  const msg = h('div', {});
+  const btnGerar = h('button', { type: 'button', class: 'btn primario', onclick: () => gerar() }, 'Gerar parcelas');
+
+  const campos = h('div', {},
+    h('div', { class: 'grade-form' },
+      h('label', { class: 'campo' }, h('span', {}, 'Valor total do contrato (R$) *'), inTotal,
+        h('small', {}, proposta ? `Veio da proposta ${proposta.numero}. Confira.` : 'Se já houver parcelas pagas, informe só o valor que falta parcelar.')),
+      h('label', { class: 'campo' }, h('span', {}, 'Quantidade de parcelas *'), inQtd),
+      h('label', { class: 'campo' }, h('span', {}, 'Vencimento da 1ª parcela'), inData,
+        h('small', {}, 'As demais vencem no mesmo dia dos meses seguintes. Dá para mudar cada data na tabela abaixo.')),
+      abertas.length ? h('label', { class: 'campo marcar-campo' }, h('span', {}, 'Parcelas já cadastradas'),
+        h('label', { class: 'marcar' }, substituir, ` Substituir as ${abertas.length} parcela(s) em aberto`),
+        h('small', {}, 'Parcelas pagas, com nota fiscal emitida ou de medição nunca são apagadas.')) : null),
+    previa, msg,
+    h('div', { class: 'acoes' }, btnGerar));
+
+  const manual = h('div', {},
+    h('p', {}, 'O número da parcela e o total ("1 de 3") já vêm preenchidos. É só informar o valor e a data.'),
+    h('div', { class: 'acoes' }, h('button', { type: 'button', class: 'btn primario', onclick: () => {
+      const prox = Math.max(0, ...numeradas.map((p) => p.numero)) + 1;
+      fechar();
+      editarParcela({ numero: prox, total_parcelas: prox, situacao: 'Em aberto' }, os.id,
+        async () => { await acertarTotalParcelas(os.id); depois(); });
+    } }, 'Continuar')));
+
+  const area = h('div', {});
+  [inTotal, inQtd].forEach((el) => el.addEventListener('input', () => desenhar()));
+  substituir.addEventListener('change', () => desenhar());
+  inData.addEventListener('change', () => { datas = []; desenhar(); });
+
+  // calcula valores (em centavos) para a prévia
+  function calcular() {
+    const totalC = Math.round(numeroBR(inTotal.value) * 100);
+    const n = Math.floor(Number(inQtd.value));
+    if (!(totalC > 0) || !(n >= 1) || n > 120) return null;
+    if (pcts.length !== n) {   // ponto de partida: divisão igual
+      const base = Math.floor(10000 / n) / 100;
+      pcts = Array.from({ length: n }, (_, i) => (i < n - 1 ? base : Math.round((100 - base * (n - 1)) * 100) / 100));
+    }
+    if (datas.length !== n) datas = Array.from({ length: n }, (_, i) => maisMeses(inData.value, i));
+    let centavos;
+    if (tipo === 'fixo') {
+      const base = Math.floor(totalC / n);
+      centavos = Array.from({ length: n }, (_, i) => (i < n - 1 ? base : totalC - base * (n - 1)));
+    } else {
+      centavos = pcts.map((p) => Math.round(totalC * (Number(p) || 0) / 100));
+      if (Math.abs(somaPct() - 100) < 0.001) centavos[n - 1] = totalC - centavos.slice(0, -1).reduce((a, b) => a + b, 0);
+    }
+    return { totalC, n, centavos };
+  }
+  const somaPct = () => Math.round(pcts.reduce((a, b) => a + (Number(b) || 0), 0) * 100) / 100;
+  const inicio = () => {
+    const ficam = substituir.checked ? numeradas.filter((p) => p.situacao !== 'Em aberto') : numeradas;
+    return Math.max(0, ...ficam.map((p) => p.numero)) + 1;
+  };
+
+  function desenhar() {
+    if (tipo === 'manual') { limpar(area, manual); return; }
+    if (!campos.parentNode) limpar(area, campos);
+    const c = calcular();
+    limpar(msg); btnGerar.disabled = !c;
+    if (!c) { limpar(previa, h('p', { class: 'ajuda' }, 'Informe o valor total e a quantidade de parcelas para ver a prévia.')); return; }
+    const ini = inicio(), totalFinal = ini - 1 + c.n;
+    const linhas = c.centavos.map((v, i) => h('tr', {},
+      h('td', {}, `${ini + i}/${totalFinal}`),
+      h('td', { class: 'num' }, tipo === 'variavel'
+        ? h('input', { type: 'number', step: '0.01', min: '0', max: '100', value: pcts[i], style: 'max-width:6.5rem',
+          onchange: (e) => { pcts[i] = numeroBR(e.target.value) || 0; desenhar(); } })
+        : fmtPct(v / c.totalC * 100)),
+      h('td', { class: 'num' }, fmtReais(v / 100)),
+      h('td', {}, h('input', { type: 'date', value: datas[i] || '', onchange: (e) => { datas[i] = e.target.value; } }))));
+    const soma = c.centavos.reduce((a, b) => a + b, 0);
+    limpar(previa, h('h3', {}, 'Prévia'),
+      h('div', { class: 'tabela-rolagem' }, h('table', { class: 'tabela tabela-edicao' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Parcela'), h('th', { class: 'num' }, '% do total'), h('th', { class: 'num' }, 'Valor'), h('th', {}, 'Vencimento'))),
+        h('tbody', {}, linhas),
+        h('tfoot', {}, h('tr', {}, h('th', {}, 'Total'), h('th', { class: 'num' }, tipo === 'variavel' ? fmtPct(somaPct()) : '100%'),
+          h('th', { class: 'num' }, fmtReais(soma / 100)), h('th', {}))))));
+    if (tipo === 'variavel' && Math.abs(somaPct() - 100) >= 0.001) {
+      btnGerar.disabled = true;
+      limpar(msg, h('div', { class: 'alerta erro' }, `A soma dos percentuais está em ${fmtPct(somaPct())}. Ela precisa dar 100%.`));
+    } else if (tipo === 'fixo' && c.centavos[0] !== c.centavos[c.n - 1]) {
+      limpar(msg, h('p', { class: 'ajuda' }, 'A diferença de centavos da divisão fica na última parcela.'));
+    }
+  }
+
+  async function gerar() {
+    const c = calcular();
+    if (!c) return;
+    btnGerar.disabled = true;
+    try {
+      if (substituir.checked && abertas.length) await q(sb.from('parcela').delete().in('id', abertas.map((p) => p.id)));
+      const ini = inicio();
+      await q(sb.from('parcela').insert(c.centavos.map((v, i) => ({
+        os_id: os.id, numero: ini + i, total_parcelas: ini - 1 + c.n, valor: v / 100, situacao: 'Em aberto',
+        data_prevista: datas[i] || null,
+        referencia: tipo === 'fixo' ? 'Valor fixo' : `${fmtPct(pcts[i])} do valor total`,
+      }))));
+      await acertarTotalParcelas(os.id);
+      aviso(`${c.n} parcela(s) incluída(s).`);
+      fechar(); depois();
+    } catch { btnGerar.disabled = false; }
+  }
+
+  desenhar();
+  fechar = abrirJanela('Incluir parcelas', h('div', {},
+    h('p', { class: 'rotulo-tipo' }, 'Tipo de pagamento'), radios, area), { largo: true });
 }
 
 // ------------------------------------------------------------------ aba Financeiro dentro da OS
@@ -111,7 +261,7 @@ export async function abaFinanceiro(el, ctx) {
         await q(sb.from('os').update({ sit_comercial: 'Encerrado' }).eq('id', os.id));
         aviso('Parte comercial encerrada.'); ctx.recarregar();
       } }, 'Encerrar a parte comercial')) : null,
-    secao('Parcelas', botao('Incluir parcela', () => editarParcela(null, os.id, recarregar), 'primario'),
+    secao('Parcelas', botao('Incluir parcelas', () => incluirParcelas(os, parcelas, recarregar), 'primario'),
       tabela([
         { rotulo: 'Parcela', f: (p) => p.numero ? `${p.numero}/${p.total_parcelas || '?'}` : '—' },
         { rotulo: 'Referência', k: 'referencia', classe: 'texto' },
