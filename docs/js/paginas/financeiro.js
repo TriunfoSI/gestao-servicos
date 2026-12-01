@@ -187,6 +187,15 @@ async function incluirParcelas(os, parcelas, depois) {
     h('p', { class: 'rotulo-tipo' }, 'Tipo de pagamento'), radios, area), { largo: true });
 }
 
+// Ordem das parcelas na OS: primeiro as pagas (pela data de pagamento), depois as em aberto
+// (pela data de previsão) e por último as canceladas. Sem data vai para o fim do grupo.
+function ordenarParcelas(parcelas) {
+  const grupo = (p) => (p.situacao === 'Pago' ? 0 : p.situacao === 'Cancelada' ? 2 : 1);
+  const data = (p) => (p.situacao === 'Pago' ? p.data_pagamento : p.data_prevista) || '9999-12-31';
+  return [...parcelas].sort((a, b) => grupo(a) - grupo(b) || data(a).localeCompare(data(b))
+    || (a.numero ?? 1e9) - (b.numero ?? 1e9) || a.id - b.id);
+}
+
 // ------------------------------------------------------------------ aba Financeiro dentro da OS
 export async function abaFinanceiro(el, ctx) {
   const { os } = ctx;
@@ -271,7 +280,7 @@ export async function abaFinanceiro(el, ctx) {
         { rotulo: 'NF', k: 'nota_fiscal' },
         { rotulo: 'Situação', f: (p) => [etiqueta(p.situacao), p.revisar_migracao ? h('span', { class: 'etq roxo', title: p.revisar_migracao }, 'conferir') : null] },
         { rotulo: '', f: (p) => !['Pago', 'Cancelada'].includes(p.situacao) ? h('button', { class: 'btn pequeno', onclick: (e) => { e.stopPropagation(); marcarPago(p, recarregar); } }, 'Pago') : '' },
-      ], parcelas, { aoClicar: (p) => editarParcela(p, os.id, recarregar), vazio: 'Nenhuma parcela cadastrada.' })),
+      ], ordenarParcelas(parcelas), { aoClicar: (p) => editarParcela(p, os.id, recarregar), vazio: 'Nenhuma parcela cadastrada.' })),
     secao('Ajustes comerciais', botao('Incluir ajuste', () => editarAjuste(null), 'primario'),
       h('p', { class: 'ajuda' }, 'Registre descontos e mudanças negociadas com o cliente, com o motivo, para explicar o valor final do contrato.'),
       tabela([
