@@ -5,7 +5,7 @@ import {
   chaveOS,
 } from '../base.js';
 import { editarPrazo, colunasPrazo, ordenarPrazos, podeAbrirPrazo } from './prazos.js';
-import { editarAtividade, colunasCronograma, editarCronogramaEmTabela, atividadesDaOS } from './cronograma.js';
+import { editarAtividade, colunasCronograma, editarCronogramaEmTabela, atividadesDaOS, ordenarCronogramaOS } from './cronograma.js';
 import { editarTarefa, abrirTarefa, etiquetaTarefa, textoTarefa, pedirApoio, arvoreTarefas } from './tarefas.js';
 import { abaFinanceiro } from './financeiro.js';
 import { dadosOsDaProposta } from './propostas.js';
@@ -293,7 +293,7 @@ async function abaEscopo(el, { os, podeEditar }) {
 // ------------------------------------------------------------------ Cronograma
 async function abaCronograma(el, ctx) {
   const { os, podeEditar } = ctx;
-  const linhas = await q(sb.from('v_cronograma').select('*').eq('os_id', os.id).order('data_inicio', { nullsFirst: false }).order('data_termino').order('id'));
+  const linhas = ordenarCronogramaOS(await q(sb.from('v_cronograma').select('*').eq('os_id', os.id)));
   const recarregar = () => abaCronograma(el, ctx);
   const preliminares = linhas.filter((a) => a.preliminar).length;
   const gerar = async () => {
@@ -306,9 +306,10 @@ async function abaCronograma(el, ctx) {
   };
   limpar(el, secao('Cronograma',
     podeEditar ? botao('Editar em tabela', () => editarCronogramaEmTabela(os, linhas, recarregar), 'primario') : null,
-    podeEditar ? botao('Incluir uma atividade', () => editarAtividade(null, os.id, recarregar)) : null,
+    podeEditar ? botao('Incluir uma atividade', () => editarAtividade(null, os.id, recarregar, os.responsavel_id)) : null,
     podeEditar && !linhas.length && atividadesDaOS(os).length ? botao('Gerar cronograma preliminar', gerar) : null,
-    h('p', { class: 'ajuda' }, 'Atividades com período (início e término) para cumprir o escopo técnico desta OS, em ordem de início. ',
+    h('p', { class: 'ajuda' }, 'Atividades com período (início e término) para cumprir o escopo técnico desta OS: primeiro as concluídas, depois as em andamento e por último as não iniciadas (cada grupo em ordem de início). ',
+      'Cada atividade nova já vem com o técnico responsável pela OS; troque na atividade se for de outra pessoa. ',
       '"Resp." mostra se a ação é da Triunfo ou do Cliente (o cliente vê isso no link dele). ',
       'Use "Editar em tabela" para incluir várias atividades do cadastro de uma vez e ajustar as datas.'),
     preliminares ? h('div', { class: 'alerta roxo' },
