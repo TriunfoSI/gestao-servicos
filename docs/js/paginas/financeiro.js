@@ -1,6 +1,7 @@
 import { sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, fmtReais, editarRegistro, opcoesLista, cartao, botao, enterAvancaCampo,
   secao, abrirJanela, formulario, hoje, chaveOS, eFinanceiro } from '../base.js';
 import { secaoMedicoes } from './medicoes.js';
+import { esc, novaAbaDocumento, escreverDocumento } from '../impressao.js';
 
 export const SIT_PARCELA = ['Em aberto', 'Nota fiscal emitida', 'Pendência', 'Pago', 'Cancelada'];
 const BANCOS = ['Santander', 'Bradesco', 'Itaú', 'Banco do Brasil', 'Caixa', 'Inter', 'Nubank'];
@@ -197,6 +198,92 @@ function ordenarParcelas(parcelas) {
     || (a.numero ?? 1e9) - (b.numero ?? 1e9) || a.id - b.id);
 }
 
+// ------------------------------------------------------------------ impressão no layout padrão (o mesmo da medição)
+const CLASSE_SIT = { 'Pago': 'paga', 'Paga': 'paga', 'Em aberto': 'aberta', 'Nota fiscal emitida': 'roxo', 'Pendência': 'laranja', 'Cancelada': 'cinza', 'Atrasada': 'atrasada', 'Previsto': 'aberta' };
+const sitDoc = (t) => t ? `<span class="situacao ${CLASSE_SIT[t] || 'cinza'}">${esc(t)}</span>` : '';
+const numParcela = (p) => p.numero ? `${p.numero}/${p.total_parcelas || '?'}` : '—';
+const tabelaDoc = (cols, linhas, vazio, rodape) => !linhas.length ? `<p class="vazio">${vazio}</p>` :
+  `<table><thead><tr>${cols.map(([r, , c]) => `<th${c ? ` class="${c}"` : ''}>${r}</th>`).join('')}</tr></thead>
+<tbody>${linhas.map((l) => `<tr>${cols.map(([, f, c]) => `<td${c ? ` class="${c}"` : ''}>${f(l) ?? ''}</td>`).join('')}</tr>`).join('')}</tbody>${rodape || ''}</table>`;
+
+function escolherImpressaoFinanceiro(os, dados) {
+  const fechar = abrirJanela('Imprimir financeiro da OS', h('div', {},
+    h('p', {}, 'Escolha o que vai no documento:'),
+    h('div', { class: 'acoes' },
+      h('button', { class: 'btn', onclick: () => { fechar(); imprimirFinanceiroOS(os, dados, false); } }, 'Para o cliente (parcelas e ajustes)'),
+      h('button', { class: 'btn primario', onclick: () => { fechar(); imprimirFinanceiroOS(os, dados, true); } }, 'Completo (com custos e resultado)'))));
+}
+
+async function imprimirFinanceiroOS(os, { resumo: r, parcelas, ajustes, custos }, interno) {
+  const janela = novaAbaDocumento(aviso);
+  if (!janela) return;
+  const medicoes = await q(sb.from('v_medicao').select('*').eq('os_id', os.id).order('numero'));
+  const ativas = parcelas.filter((p) => p.situacao !== 'Cancelada');
+  const somaP = (ls) => ls.reduce((s, p) => s + Number(p.valor || 0), 0);
+  const corpo = `<dl class="dados">
+  <dt>Cliente</dt><dd>${esc(os.cliente_nome)}</dd><dt>Proposta</dt><dd>${esc(os.proposta)}</dd>
+  <dt>Serviço</dt><dd>${esc(os.titulo)}</dd><dt>Data do aceite</dt><dd>${fmtData(os.data_aceite)}</dd>
+  <dt>Responsável</dt><dd>${esc(os.responsavel_nome)}</dd><dt>Situação financeira</dt><dd>${esc(os.sit_comercial)}</dd>
+</dl>
+<h2>Parcelas</h2>
+${tabelaDoc([
+    ['Parcela', numParcela, 'nw'], ['Referência', (p) => esc(p.referencia)], ['Valor', (p) => fmtReais(p.valor), 'num'],
+    ['Previsão', (p) => fmtData(p.data_prevista) || esc(p.periodo_previsto), 'nw'], ['Pagamento', (p) => fmtData(p.data_pagamento), 'nw'],
+    ['NF', (p) => esc(p.nota_fiscal)],
+    ['Situação', (p) => sitDoc(p.situacao) + (p.alerta === 'Atrasada' ? ' ' + sitDoc('Atrasada') : '')],
+  ], ordenarParcelas(parcelas), 'Nenhuma parcela cadastrada.',
+  `<tfoot><tr><td colspan="2">Total (sem canceladas)</td><td class="num">${fmtReais(somaP(ativas))}</td><td colspan="4"></td></tr></tfoot>`)}
+${ajustes.length ? `<h2>Ajustes comerciais</h2>
+${tabelaDoc([['Data', (a) => fmtData(a.data), 'nw'], ['Tipo', (a) => esc(a.tipo)], ['Valor', (a) => fmtReais(a.valor), 'num'],
+    ['Motivo', (a) => esc(a.motivo)], ['Aprovado por', (a) => esc(a.aprovado_por)]], ajustes, '')}` : ''}
+${medicoes.length ? `<h2>Medições</h2>
+${tabelaDoc([['Nº', (m) => m.numero], ['Período', (m) => `${fmtData(m.periodo_inicio)} a ${fmtData(m.periodo_fim)}`, 'nw'],
+    ['Valor', (m) => fmtReais(m.valor_total), 'num'], ['Pagamento', (m) => fmtData(m.data_pagamento || m.data_pagamento_prevista), 'nw'],
+    ['Situação', (m) => sitDoc(m.situacao === 'Paga' ? 'Paga' : 'Em aberto')]], medicoes, '')}` : ''}
+${interno ? `<h2>Custos</h2>
+${tabelaDoc([['Data', (c) => fmtData(c.data), 'nw'], ['Tipo', (c) => esc(c.tipo)], ['Fornecedor', (c) => esc(c.fornecedor_nome)],
+    ['Serviço executado', (c) => esc(c.tipo_servico)], ['Descrição', (c) => esc(c.descricao)], ['Valor', (c) => fmtReais(c.valor), 'num'],
+    ['Situação', (c) => sitDoc(c.situacao)]], custos, 'Nenhum custo registrado.',
+  custos.length ? `<tfoot><tr><td colspan="5">Total de custos</td><td class="num">${fmtReais(r.custos || 0)}</td><td></td></tr></tfoot>` : '')}` : ''}
+<div class="total">
+  <div><span>Parcelas</span><span>${fmtReais(r.valor_parcelas || 0)}</span></div>
+  <div><span>Ajustes</span><span>${fmtReais(r.ajustes || 0)}</span></div>
+  <div class="grande"><span>Valor final</span><span>${fmtReais(r.valor_final || 0)}</span></div>
+  <div><span>Recebido</span><span>${fmtReais(r.recebido || 0)}</span></div>
+  <div><span>A receber</span><span>${fmtReais(r.a_receber || 0)}</span></div>
+  ${interno ? `<div><span>Custos</span><span>${fmtReais(r.custos || 0)}</span></div>
+  <div class="grande"><span>Resultado previsto</span><span>${fmtReais(r.resultado_previsto || 0)}</span></div>` : ''}
+</div>`;
+  escreverDocumento(janela, { titulo: 'Financeiro da OS', subtitulo: `OS ${os.numero || ''}`, corpo,
+    rodape: `Financeiro da OS ${os.numero || ''}${interno ? ' · uso interno' : ''}`, titulo_aba: `Financeiro — OS ${os.numero || ''}` });
+}
+
+function imprimirContasReceber(ls, { titulo, explicacao, pagas }) {
+  const janela = novaAbaDocumento(aviso);
+  if (!janela) return;
+  const porMes = {};
+  ls.forEach((p) => {
+    const d = pagas ? p.data_pagamento : p.data_prevista;
+    const k = d ? d.slice(0, 7) : (p.periodo_previsto || 'Sem previsão');
+    porMes[k] = (porMes[k] || 0) + Number(p.valor);
+  });
+  const nomeMes = (k) => /^\d{4}-\d{2}$/.test(k) ? new Date(k + '-15').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) : k;
+  const total = ls.reduce((s, p) => s + Number(p.valor), 0);
+  const corpo = `${explicacao ? `<p>${esc(explicacao)}</p>` : ''}
+${tabelaDoc([
+    ['OS', (p) => esc(p.os_numero || '#' + p.os_id), 'nw'], ['Cliente', (p) => esc(p.cliente_curto)], ['Parcela', numParcela, 'nw'],
+    ['Referência', (p) => esc(p.referencia)], ['Valor', (p) => fmtReais(p.valor), 'num'],
+    ['Previsão', (p) => fmtData(p.data_prevista) || esc(p.periodo_previsto), 'nw'], ['Pagamento', (p) => fmtData(p.data_pagamento), 'nw'],
+    ['Situação', (p) => sitDoc(p.situacao) + (p.alerta === 'Atrasada' ? ' ' + sitDoc('Atrasada') : '')],
+  ], ls, 'Nenhuma parcela com estes filtros.',
+  `<tfoot><tr><td colspan="4">Total (${ls.length} parcelas)</td><td class="num">${fmtReais(total)}</td><td colspan="3"></td></tr></tfoot>`)}
+<div class="total">
+  ${Object.entries(porMes).sort().map(([k, v]) => `<div><span>${esc(nomeMes(k))}</span><span>${fmtReais(v)}</span></div>`).join('')}
+  <div class="grande"><span>${pagas ? 'Total recebido' : 'Total'}</span><span>${fmtReais(total)}</span></div>
+</div>`;
+  escreverDocumento(janela, { titulo: 'Contas a receber', subtitulo: titulo, corpo, rodape: `Contas a receber · ${titulo}` });
+}
+
 // ------------------------------------------------------------------ aba Financeiro dentro da OS
 export async function abaFinanceiro(el, ctx) {
   const { os } = ctx;
@@ -258,6 +345,7 @@ export async function abaFinanceiro(el, ctx) {
   };
 
   limpar(el,
+    h('div', { class: 'secao-topo' }, h('span'), botao('🖨 Imprimir financeiro', () => escolherImpressaoFinanceiro(os, { resumo: r, parcelas, ajustes, custos }))),
     h('div', { class: 'cartoes' },
       cartao('Parcelas', fmtReais(r.valor_parcelas || 0), `${r.qtd_parcelas || 0} parcelas`),
       cartao('Ajustes', fmtReais(r.ajustes || 0), 'descontos e acréscimos'),
@@ -365,9 +453,10 @@ export async function paginaFinanceiro(el) {
       : '');
     mostrar();
   }
+  let visiveis = [];
   function mostrar() {
     const b = busca.value.trim().toLowerCase();
-    const ls = linhas.filter((p) => !b || [p.os_numero, p.cliente_curto, p.os_titulo].some((x) => x && x.toLowerCase().includes(b)));
+    const ls = visiveis = linhas.filter((p) => !b || [p.os_numero, p.cliente_curto, p.os_titulo].some((x) => x && x.toLowerCase().includes(b)));
     const total = ls.reduce((s, p) => s + Number(p.valor), 0);
     const pagas = filtro.value === 'pagas';
     const porMes = {};
@@ -400,7 +489,13 @@ export async function paginaFinanceiro(el) {
   filtro.addEventListener('change', carregar);
   busca.addEventListener('input', mostrar);
   const limparFiltros = botao('Limpar filtros', () => { filtro.value = 'abertas'; periodo.value = ''; de.value = ''; ate.value = ''; busca.value = ''; carregar(); });
-  limpar(el, h('div', { class: 'titulo-pagina' }, h('h1', {}, 'Financeiro — contas a receber')),
+  const imprimir = botao('🖨 Imprimir lista', () => {
+    const quais = filtro.options[filtro.selectedIndex].text;
+    const per = periodo.value && periodo.value !== 'personalizado' ? ' · ' + periodo.options[periodo.selectedIndex].text : '';
+    imprimirContasReceber(visiveis, { titulo: quais + per, explicacao: [explica.textContent, busca.value.trim() ? `Busca: "${busca.value.trim()}".` : ''].filter(Boolean).join(' '),
+      pagas: filtro.value === 'pagas' });
+  });
+  limpar(el, h('div', { class: 'titulo-pagina' }, h('h1', {}, 'Financeiro — contas a receber'), imprimir),
     h('div', { class: 'filtros' }, filtro, periodo, h('span', { class: 'periodo' }, h('span', {}, 'De'), de, h('span', {}, 'até'), ate), busca, limparFiltros),
     explica, area);
   await carregar();

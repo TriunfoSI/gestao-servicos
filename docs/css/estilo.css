@@ -194,10 +194,37 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
   .tabela td.texto { min-width: 0; }
   .tabela .num { text-align: left; }
 }
+/* impressão (Ctrl+P / botão Imprimir): layout padrão da Triunfo, o mesmo da medição
+   (logo + faixa verde no topo, seções com título verde, tabelas com cabeçalho verde-claro, rodapé com a empresa) */
+.cabecalho-impressao, .rodape-impressao { display: none; }
 @media print {
-  .topo, .abas, .btn, .filtros { display: none !important; }
-  body { background: #fff; }
-  .secao { box-shadow: none; break-inside: avoid; }
+  @page { size: A4; margin: 14mm 12mm; }
+  :root { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.5pt; }
+  body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .topo, .abas, .btn, .btn-icone, .filtros, .filtro-situacao, .busca-areas, .busca-grande, .fundo-janela, .toast { display: none !important; }
+  .conteudo { padding: 0 !important; max-width: none !important; }
+  .cabecalho-impressao { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid var(--marca); padding-bottom: 8px; margin-bottom: 14px; }
+  .cabecalho-impressao img { height: 46px; }
+  .cabecalho-impressao .doc { text-align: right; color: var(--suave); font-size: 9.5pt; }
+  .cabecalho-impressao .doc strong { display: block; color: var(--marca); font-size: 12pt; }
+  .rodape-impressao { display: block; margin-top: 24px; color: var(--suave); font-size: 8.5pt; text-align: center; }
+  h1 { color: var(--marca); font-size: 16pt; }
+  .secao { box-shadow: none; border: 0; border-radius: 0; padding: 0; margin: 0 0 12px; break-inside: auto; }
+  .secao-topo { margin: 16px 0 6px; border-bottom: 1px solid var(--linha); padding-bottom: 3px; break-after: avoid; }
+  .secao-topo h3, .secao-topo h2 { font-size: 11pt; color: var(--marca); }
+  .cartoes { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .cartao { box-shadow: none; padding: 6px 8px; break-inside: avoid; }
+  .cartao-valor { font-size: 12pt; }
+  .situacoes { box-shadow: none; }
+  .tabela-rolagem { overflow: visible; }
+  .tabela { font-size: 9.5pt; }
+  .tabela thead { display: table-header-group !important; }
+  .tabela tr { display: table-row !important; break-inside: avoid; }
+  .tabela td { display: table-cell !important; padding: 5px 6px; }
+  .tabela td::before { content: none !important; }
+  .tabela th { background: var(--marca-clara); color: var(--texto); text-transform: none; letter-spacing: 0; font-size: 9pt; padding: 5px 6px; border-bottom: 0; white-space: normal; }
+  .tabela td.texto { min-width: 0; }
+  a { color: inherit; text-decoration: none; }
 }
 .nowrap { white-space: nowrap; }
 

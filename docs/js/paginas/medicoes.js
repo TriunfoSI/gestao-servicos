@@ -2,6 +2,7 @@
 // agrupadas por período numa medição que fica em aberto até a baixa do pagamento.
 import { sb, h, limpar, q, aviso, tabela, etiqueta, fmtData, fmtReais, botao, secao, abrirJanela, formulario,
   confirmar, hoje, cartao, eFinanceiro } from '../base.js';
+import { esc, novaAbaDocumento, escreverDocumento } from '../impressao.js';
 
 export const TIPOS_CUSTO_DEMANDA = ['Combustível', 'Pedágio', 'Alimentação', 'Hospedagem', 'Estacionamento', 'Material', 'Outro'];
 const BANCOS = ['Santander', 'Bradesco', 'Itaú', 'Banco do Brasil', 'Caixa', 'Inter', 'Nubank'];
@@ -234,15 +235,13 @@ export async function secaoMedicoes(os, podeMedir, recarregar) {
 
 // ------------------------------------------------------------------ PDF padronizado da medição
 export async function abrirPdfMedicao(id) {
-  const janela = window.open('', '_blank');
-  if (!janela) { aviso('O navegador bloqueou a nova aba. Permita pop-ups para este site e tente de novo.', 'erro'); return; }
-  janela.document.write('<p style="font-family:sans-serif;padding:2rem">Preparando a medição…</p>');
+  const janela = novaAbaDocumento(aviso);
+  if (!janela) return;
   const m = await q(sb.from('v_medicao').select('*').eq('id', id).single());
   const [os, demandas] = await Promise.all([
     q(sb.from('v_os').select('numero,titulo,cliente_nome,responsavel_nome').eq('id', m.os_id).single()),
     q(sb.from('v_demanda').select('*').eq('medicao_id', id).order('data').order('hora_inicio')),
   ]);
-  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const porBase = {};
   demandas.forEach((d) => {
     const k = `${d.base}|${d.valor_hora}`;
@@ -250,42 +249,7 @@ export async function abrirPdfMedicao(id) {
     porBase[k].minutos += d.minutos; porBase[k].valor += Number(d.valor_horas);
   });
   const custos = demandas.flatMap((d) => d.custos.map((c) => ({ ...c, data: d.data })));
-  const logo = new URL('img/logo-triunfo-verde.png', location.href).href;
-  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
-<title>Medição nº ${m.numero} — OS ${esc(os.numero)}</title>
-<style>
-  @page { size: A4; margin: 14mm 12mm; }
-  * { box-sizing: border-box; }
-  body { font-family: "Segoe UI", Arial, sans-serif; color: #1d2724; font-size: 10.5pt; margin: 0; padding: 18px; }
-  .topo { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #1f6f5c; padding-bottom: 8px; margin-bottom: 14px; }
-  .topo img { height: 46px; }
-  .topo .doc { text-align: right; }
-  .topo .doc h1 { margin: 0; font-size: 16pt; color: #1f6f5c; }
-  .topo .doc div { color: #5f6d68; font-size: 9.5pt; }
-  .dados { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 3px 14px; margin-bottom: 14px; }
-  .dados dt { color: #5f6d68; } .dados dd { margin: 0; font-weight: 600; }
-  h2 { font-size: 11pt; color: #1f6f5c; margin: 16px 0 6px; border-bottom: 1px solid #dde3e0; padding-bottom: 3px; }
-  table { width: 100%; border-collapse: collapse; }
-  th { background: #e3f1ec; text-align: left; font-size: 9pt; padding: 5px 6px; }
-  td { border-bottom: 1px solid #dde3e0; padding: 5px 6px; vertical-align: top; font-size: 9.5pt; }
-  tr { break-inside: avoid; }
-  .num { text-align: right; white-space: nowrap; } .nw { white-space: nowrap; }
-  tfoot td { font-weight: 700; border-top: 2px solid #1f6f5c; border-bottom: 0; }
-  .total { margin-top: 16px; margin-left: auto; width: 400px; border: 2px solid #1f6f5c; border-radius: 6px; padding: 8px 12px; }
-  .total div { display: flex; justify-content: space-between; padding: 2px 0; }
-  .total .grande { font-size: 13pt; font-weight: 700; color: #1f6f5c; border-top: 1px solid #dde3e0; margin-top: 4px; padding-top: 6px; }
-  .obs { margin-top: 14px; white-space: pre-wrap; }
-  .situacao { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 9pt; font-weight: 600; }
-  .situacao.paga { background: #dff3e6; color: #1b6b3a; } .situacao.aberta { background: #fff3d6; color: #8a5a00; }
-  .rodape { margin-top: 24px; color: #5f6d68; font-size: 8.5pt; text-align: center; }
-  .barra { position: sticky; top: 0; background: #fff; padding: 6px 0 10px; text-align: right; }
-  .barra button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #1f6f5c; background: #1f6f5c; color: #fff; cursor: pointer; }
-  @media print { .barra { display: none; } body { padding: 0; } }
-</style></head><body>
-<div class="barra"><button onclick="print()">Imprimir / salvar PDF</button></div>
-<div class="topo"><img src="${logo}" alt="Triunfo Engenharia Ambiental">
-  <div class="doc"><h1>Medição nº ${m.numero}</h1><div>OS ${esc(os.numero)}</div></div></div>
-<dl class="dados">
+  const corpo = `<dl class="dados">
   <dt>Cliente</dt><dd>${esc(os.cliente_nome)}</dd><dt>Período</dt><dd>${fmtData(m.periodo_inicio)} a ${fmtData(m.periodo_fim)}</dd>
   <dt>Serviço</dt><dd>${esc(os.titulo)}</dd><dt>Data de pagamento</dt><dd>${fmtData(m.data_pagamento_prevista)}</dd>
   <dt>Responsável</dt><dd>${esc(os.responsavel_nome)}</dd><dt>Situação</dt><dd>${m.situacao === 'Paga'
@@ -305,11 +269,9 @@ ${custos.length ? `<h2>Outros custos</h2>
   <div><span>Outros custos</span><span>${fmtReais(m.valor_custos)}</span></div>
   <div class="grande"><span>Total da medição</span><span>${fmtReais(m.valor_total)}</span></div>
 </div>
-${m.observacao ? `<div class="obs"><strong>Observação:</strong> ${esc(m.observacao)}</div>` : ''}
-<div class="rodape">Triunfo Engenharia Ambiental · Medição nº ${m.numero} da OS ${esc(os.numero)} · emitida em ${new Date().toLocaleDateString('pt-BR')}</div>
-<script>window.addEventListener('load', () => setTimeout(() => print(), 300));<\/script>
-</body></html>`;
-  janela.document.open(); janela.document.write(html); janela.document.close();
+${m.observacao ? `<div class="obs"><strong>Observação:</strong> ${esc(m.observacao)}</div>` : ''}`;
+  escreverDocumento(janela, { titulo: `Medição nº ${m.numero}`, subtitulo: `OS ${os.numero || ''}`, corpo,
+    rodape: `Medição nº ${m.numero} da OS ${os.numero || ''}`, titulo_aba: `Medição nº ${m.numero} — OS ${os.numero || ''}` });
 }
 
 // ------------------------------------------------------------------ Cadastros: valores de referência
