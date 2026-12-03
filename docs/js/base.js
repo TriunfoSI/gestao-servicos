@@ -260,9 +260,14 @@ export function chaveOS(numero) {
 // A coluna ordena pelo campo `k` ou pela função `ord(linha)`.
 // filhos(linha): linhas que ficam "dentro" desta (ex.: subtarefas), mostradas logo abaixo dela,
 // recuadas e recolhidas; a seta na primeira coluna abre e fecha. A ordenação vale para cada nível.
-export function tabela(colunas, linhas, { aoClicar, vazio = 'Nada encontrado.', ordem, filhos } = {}) {
+// abrir(linha): true para já começar com os filhos à mostra; classeLinha(linha): classe extra da <tr>.
+export function tabela(colunas, linhas, { aoClicar, vazio = 'Nada encontrado.', ordem, filhos, abrir, classeLinha } = {}) {
   if (!linhas?.length) return h('p', { class: 'vazio' }, vazio);
   const abertos = new Set();   // linhas com os filhos à mostra (continua igual ao reordenar)
+  if (filhos && abrir) {
+    const marcar = (l) => { if (abrir(l)) abertos.add(l); (filhos(l) || []).forEach(marcar); };
+    linhas.forEach(marcar);
+  }
   const caixa = h('div', { class: 'tabela-rolagem' });
   let estado = ordem || null;   // { col: índice, dir: 1 | -1 }
   const valor = (c, l) => (c.ord ? c.ord(l) : l[c.k]);
@@ -295,7 +300,7 @@ export function tabela(colunas, linhas, { aoClicar, vazio = 'Nada encontrado.', 
       return h('td', { class: c.classe, 'data-rotulo': c.rotulo },
         h('div', { class: 'com-filhos', style: `padding-left: ${nivel * 1.4}rem` }, seta, h('div', {}, conteudo)));
     });
-    const tr = h('tr', { class: nivel ? 'linha-filha' : null, hidden: !visivel, onclick: aoClicar ? () => aoClicar(l) : null, tabIndex: aoClicar ? 0 : null,
+    const tr = h('tr', { class: [nivel ? 'linha-filha' : null, classeLinha ? classeLinha(l) : null].filter(Boolean).join(' ') || null, hidden: !visivel, onclick: aoClicar ? () => aoClicar(l) : null, tabIndex: aoClicar ? 0 : null,
       onkeydown: aoClicar ? (e) => { if (e.key === 'Enter') aoClicar(l); } : null }, celulas);
     return [tr, ...subs.flatMap((f) => linhasDe(f, nivel + 1, visivel && aberto))];
   }

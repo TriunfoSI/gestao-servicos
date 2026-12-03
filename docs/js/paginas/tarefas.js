@@ -237,10 +237,22 @@ export async function paginaTarefas(el) {
     if (criadoAte.value) c = c.lte('data_reuniao', criadoAte.value);
     if (atualDe.value) c = c.gte('ultima_atualizacao', atualDe.value);
     if (atualAte.value) c = c.lt('ultima_atualizacao', diaSeguinte(atualAte.value));
-    const linhas = await q(c);
+    const achadas = await q(c);
+    // Tarefas de origem que não passaram no filtro, mas têm subtarefa que passou: entram na lista
+    // (marcadas como "pelo vínculo", sem contar no total), para não perder o vínculo de vista.
+    const linhas = [...achadas];
+    const ids = new Set(linhas.map((t) => t.id));
+    let faltam = [...new Set(linhas.map((t) => t.tarefa_pai_id).filter((p) => p && !ids.has(p)))];
+    for (let volta = 0; faltam.length && volta < 5; volta++) {
+      const origens = await q(sb.from('v_tarefa').select('*').in('id', faltam));
+      origens.forEach((o) => { o._contexto = true; ids.add(o.id); linhas.push(o); });
+      faltam = [...new Set(origens.map((t) => t.tarefa_pai_id).filter((p) => p && !ids.has(p)))];
+    }
     const hojeStr = new Date().toLocaleDateString('sv-SE');
     const arv = arvoreTarefas(linhas);
-    limpar(area, h('p', { class: 'contagem' }, `${linhas.length} tarefas`), tabela([
+    const extras = linhas.length - achadas.length;
+    limpar(area, h('p', { class: 'contagem' }, `${achadas.length} tarefas`,
+      extras ? h('small', {}, ` · mais ${extras} tarefa${extras > 1 ? 's' : ''} de origem mostrada${extras > 1 ? 's' : ''} pelo vínculo (em cinza)`) : null), tabela([
       { rotulo: 'Tarefa', f: textoTarefa, k: 'descricao', classe: 'texto' },
       { rotulo: 'OS', f: (t) => t.os_numero ? `${t.os_numero} · ${t.cliente_curto}` : 'Geral', ord: (t) => chaveOS(t.os_numero) },
       { rotulo: 'Resp.', k: 'responsavel_iniciais' },
@@ -249,7 +261,7 @@ export async function paginaTarefas(el) {
       { rotulo: 'Prazo', f: (t) => h('span', { class: t.prazo && t.prazo < hojeStr && !['Concluída', 'Cancelada'].includes(t.situacao) ? 'txt-vermelho' : '' }, fmtData(t.prazo)), ord: (t) => t.prazo },
       { rotulo: 'Situação', f: etiquetaTarefa, k: 'situacao' },
       { rotulo: 'Atualizada', f: (t) => fmtData(t.ultima_atualizacao || t.atualizado_em), ord: (t) => t.ultima_atualizacao || t.atualizado_em },
-    ], arv.raiz, { filhos: arv.filhos, aoClicar: (t) => abrirTarefa(t.id, carregar), vazio: 'Nenhuma tarefa com estes filtros.' }));
+    ], arv.raiz, { filhos: arv.filhos, abrir: (t) => t._contexto, classeLinha: (t) => (t._contexto ? 'contexto' : null), aoClicar: (t) => abrirTarefa(t.id, carregar), vazio: 'Nenhuma tarefa com estes filtros.' }));
   }
   [resp, sit, prio, criadoDe, criadoAte, atualDe, atualAte].forEach((x) => x.addEventListener('change', carregar));
   const limparFiltros = botao('Limpar filtros', () => { [criadoDe, criadoAte, atualDe, atualAte].forEach((x) => { x.value = ''; }); prio.value = ''; carregar(); });
