@@ -55,7 +55,6 @@ function menu() {
     nav, busca,
     h('div', { class: 'usuario' },
       h('span', { class: 'usuario-nome' }, st.eu.nome, h('small', {}, NOME_PERFIL[st.eu.perfil])),
-      h('button', { class: 'btn pequeno', title: 'Imprimir esta tela no layout padrão da Triunfo', onclick: () => print() }, '🖨 Imprimir'),
       h('button', { class: 'btn pequeno', onclick: async () => { await sb.auth.signOut(); location.hash = '#/'; iniciar(); } }, 'Sair')));
 }
 
@@ -66,6 +65,12 @@ async function atualizarContadorPropostas() {
   const { count } = await sb.from('proposta').select('id', { count: 'exact', head: true }).eq('situacao', 'Solicitada');
   el.textContent = count || '';
   el.hidden = !count;
+}
+
+// botão Imprimir dentro da página (no canto direito, acima do conteúdo); o Financeiro tem o seu próprio "Imprimir lista"
+function botaoImprimir(conteudo, hash) {
+  if (hash === '#/financeiro') return;
+  conteudo.prepend(h('button', { class: 'btn pequeno btn-imprimir-pagina', title: 'Imprimir esta tela no layout padrão da Triunfo', onclick: () => print() }, '🖨 Imprimir'));
 }
 
 async function navegar() {
@@ -83,7 +88,7 @@ async function navegar() {
     if (!m) continue;
     if (permitido && !permitido()) break;
     limpar(conteudo, h('p', { class: 'carregando' }, 'Carregando…'));
-    try { await pagina(conteudo, ...m.slice(1)); } catch (e) {
+    try { await pagina(conteudo, ...m.slice(1)); botaoImprimir(conteudo, hash); } catch (e) {
       console.error(e);
       limpar(conteudo, h('div', { class: 'alerta erro' }, 'Não foi possível abrir esta tela: ' + traduzErro(e)));
     }
