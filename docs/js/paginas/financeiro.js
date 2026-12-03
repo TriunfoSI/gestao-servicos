@@ -427,7 +427,11 @@ export async function paginaFinanceiro(el) {
   // em aberto: filtra pela data prevista; pagas: pela data do pagamento; todas: pela data do pagamento ou, se não pagou, a prevista
   const campoData = () => (filtro.value === 'pagas' ? 'data_pagamento' : 'data_prevista');
 
+  // cada mudança de filtro dispara uma consulta; se uma consulta antiga (ex.: sem datas, mais lenta)
+  // terminar depois da nova, a resposta dela é descartada para não mostrar dados fora do filtro
+  let consulta = 0;
   async function carregar() {
+    const minha = ++consulta;
     let c = sb.from('v_parcela').select('*');
     if (filtro.value === 'pagas') c = c.eq('situacao', 'Pago').order('data_pagamento', { ascending: false });
     else if (filtro.value === 'conferir') c = c.not('revisar_migracao', 'is', null).order('os_id');
@@ -438,7 +442,9 @@ export async function paginaFinanceiro(el) {
       if (de.value) c = c.gte(campoData(), de.value);
       if (ate.value) c = c.lte(campoData(), ate.value);
     }
-    linhas = await q(c);
+    const resultado = await q(c);
+    if (minha !== consulta) return;
+    linhas = resultado;
     if (filtro.value === 'todas' && (de.value || ate.value)) {
       linhas = linhas.filter((p) => {
         const d = p.situacao === 'Pago' ? (p.data_pagamento || p.data_prevista) : p.data_prevista;
