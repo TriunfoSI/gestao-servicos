@@ -24,7 +24,7 @@ export function colunasCronograma({ comOS = true, comCliente = comOS } = {}) {
   ].filter(Boolean);
 }
 
-export function editarAtividade(registro, osId, depois) {
+export function editarAtividade(registro, osId, depois, tecnicoOS = null) {
   // técnico da atividade (sem ser responsável pela OS) só muda situação e observação
   const so = !!registro && !eGestor() && registro.os_responsavel_id !== st.eu.id;
   const campos = [
@@ -35,8 +35,8 @@ export function editarAtividade(registro, osId, depois) {
     { k: 'responsavel_parte', rotulo: 'Responsável', tipo: 'opcoes', opcoes: RESP_PARTE, obrig: true, numerico: false, padrao: 'Triunfo', desativado: so,
       ajuda: 'Aparece no link do cliente, para ele saber o que depende dele.' },
     { k: 'situacao', rotulo: 'Situação', tipo: 'opcoes', opcoes: SIT_CRONO, obrig: true, numerico: false, padrao: 'Não iniciada' },
-    { k: 'responsavel_id', rotulo: 'Técnico da Triunfo (opcional)', tipo: 'opcoes', opcoes: opcoesEquipe, desativado: so },
-    { k: 'periodo_id', rotulo: 'Período (bloco)', tipo: 'opcoes', opcoes: () => opcoesLista('periodo'), desativado: so },
+    { k: 'responsavel_id', rotulo: 'Técnico da Triunfo', tipo: 'opcoes', opcoes: opcoesEquipe, padrao: tecnicoOS, desativado: so,
+      ajuda: registro ? null : 'Já vem com o técnico responsável pela OS. Troque se a atividade for de outra pessoa.' },
     { k: 'observacao', rotulo: 'Observação', tipo: 'area', linhas: 2, largura: 2 },
   ];
   return editarRegistro({ titulo: 'atividade do cronograma', tabela: 'cronograma', registro, campos, depois,
@@ -50,6 +50,14 @@ export function editarAtividade(registro, osId, depois) {
       }
       return d;
     } });
+}
+
+// Ordem dentro da OS: Concluídas em cima, depois Em andamento e por último Não iniciadas;
+// em cada bloco, pela data de início.
+const ORDEM_SIT = { 'Concluída': 0, 'Em andamento': 1, 'Não iniciada': 2 };
+export function ordenarCronogramaOS(linhas) {
+  return [...linhas].sort((a, b) => (ORDEM_SIT[a.situacao] ?? 3) - (ORDEM_SIT[b.situacao] ?? 3)
+    || (a.data_inicio || '9999').localeCompare(b.data_inicio || '9999') || (a.data_termino || '').localeCompare(b.data_termino || '') || a.id - b.id);
 }
 
 // Atividades do cadastro que valem para a OS: Gerais + as da categoria (e subcategoria) dela
@@ -140,7 +148,7 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
         const padrao = l.atividade_id || (st.listas.atividade_padrao || []).find((x) => x.descricao.toLowerCase() === l.descricao.toLowerCase())?.id || null;
         return { os_id: os.id, descricao: l.descricao, data_inicio: l.data_inicio, data_termino: l.data_termino, responsavel_parte: l.responsavel_parte,
           situacao: l.situacao, atividade_id: padrao, preliminar: !validar.checked,
-          responsavel_id: l.responsavel_parte === 'Triunfo' ? os.responsavel_id || null : null };
+          responsavel_id: os.responsavel_id || null };
       });
       if (novas.length) ops.push(q(sb.from('cronograma').insert(novas)));
       await Promise.all(ops);
