@@ -263,7 +263,7 @@ function imprimirContasReceber(ls, { titulo, explicacao, pagas }) {
   if (!janela) return;
   const porMes = {};
   ls.forEach((p) => {
-    const d = pagas ? p.data_pagamento : p.data_prevista;
+    const d = p.data_pagamento || p.data_prevista;   // agrupa pelo mês do pagamento; sem pagamento, pela previsão
     const k = d ? d.slice(0, 7) : (p.periodo_previsto || 'Sem previsão');
     porMes[k] = (porMes[k] || 0) + Number(p.valor);
   });
@@ -467,7 +467,7 @@ export async function paginaFinanceiro(el) {
     const pagas = filtro.value === 'pagas';
     const porMes = {};
     ls.forEach((p) => {
-      const d = pagas ? p.data_pagamento : p.data_prevista;
+      const d = p.data_pagamento || p.data_prevista;   // agrupa pelo mês do pagamento; sem pagamento, pela previsão
       const k = d ? d.slice(0, 7) : (p.periodo_previsto || 'Sem previsão');
       porMes[k] = (porMes[k] || 0) + Number(p.valor);
     });
