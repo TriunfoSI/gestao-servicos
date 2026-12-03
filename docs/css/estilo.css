@@ -380,3 +380,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
 
 /* botão Imprimir dentro da página */
 .btn-imprimir-pagina { float: right; margin: 0 0 .5rem .75rem; position: relative; z-index: 1; }
+
+/* Subtarefas dentro da tarefa de origem (tabelas com linhas filhas) */
+.com-filhos { display: flex; gap: .35rem; align-items: flex-start; }
+.seta-filhos { flex: none; display: inline-flex; align-items: center; gap: .15rem; min-width: 2.2rem; padding: .05rem .3rem; border: 1px solid var(--linha); border-radius: 6px; background: var(--papel); color: var(--texto); font: inherit; font-size: .85rem; line-height: 1.3; cursor: pointer; }
+.seta-filhos small { color: var(--suave); font-size: .72rem; }
+.seta-filhos:hover { border-color: var(--suave); }
+.seta-filhos.vazia { border: 0; background: none; cursor: default; }
+tr.linha-filha td { background: var(--fundo, #f6f8f7); }
+tr.linha-filha td:first-child .com-filhos::before, tr.linha-filha td:first-child .com-seta::before { content: '↳'; color: var(--suave); }

@@ -258,8 +258,11 @@ export function chaveOS(numero) {
 // colunas: [{k, rotulo, f: (linha) => conteúdo, classe}]
 // Clique no título de uma coluna para ordenar (crescente / decrescente).
 // A coluna ordena pelo campo `k` ou pela função `ord(linha)`.
-export function tabela(colunas, linhas, { aoClicar, vazio = 'Nada encontrado.', ordem } = {}) {
+// filhos(linha): linhas que ficam "dentro" desta (ex.: subtarefas), mostradas logo abaixo dela,
+// recuadas e recolhidas; a seta na primeira coluna abre e fecha. A ordenação vale para cada nível.
+export function tabela(colunas, linhas, { aoClicar, vazio = 'Nada encontrado.', ordem, filhos } = {}) {
   if (!linhas?.length) return h('p', { class: 'vazio' }, vazio);
+  const abertos = new Set();   // linhas com os filhos à mostra (continua igual ao reordenar)
   const caixa = h('div', { class: 'tabela-rolagem' });
   let estado = ordem || null;   // { col: índice, dir: 1 | -1 }
   const valor = (c, l) => (c.ord ? c.ord(l) : l[c.k]);
@@ -269,17 +272,35 @@ export function tabela(colunas, linhas, { aoClicar, vazio = 'Nada encontrado.', 
     if (typeof a === 'number' && typeof b === 'number') return a - b;
     return String(a).localeCompare(String(b), 'pt-BR', { numeric: true, sensitivity: 'base' });
   };
+  const ordenar = (lista) => {
+    if (!estado) return lista;
+    const c = colunas[estado.col];
+    return [...lista].sort((x, y) => {
+      const vx = valor(c, x), vy = valor(c, y);
+      if (vx == null || vx === '') return 1;
+      if (vy == null || vy === '') return -1;
+      return comparar(vx, vy) * estado.dir;
+    });
+  };
+  // monta a linha e, abaixo dela, as linhas filhas (escondidas enquanto a seta estiver fechada)
+  function linhasDe(l, nivel, visivel) {
+    const subs = filhos ? ordenar(filhos(l) || []) : [];
+    const aberto = abertos.has(l);
+    const celulas = colunas.map((c, i) => {
+      const conteudo = c.f ? c.f(l) : (l[c.k] ?? '');
+      if (i > 0 || (!subs.length && !nivel)) return h('td', { class: c.classe, 'data-rotulo': c.rotulo }, conteudo);
+      const seta = subs.length ? h('button', { type: 'button', class: 'seta-filhos', title: aberto ? 'Recolher' : `Mostrar ${subs.length}`,
+        'aria-expanded': String(aberto), onclick: (e) => { e.stopPropagation(); aberto ? abertos.delete(l) : abertos.add(l); desenhar(); } },
+        aberto ? '▾' : '▸', h('small', {}, subs.length)) : h('span', { class: 'seta-filhos vazia' });
+      return h('td', { class: c.classe, 'data-rotulo': c.rotulo },
+        h('div', { class: 'com-filhos', style: `padding-left: ${nivel * 1.4}rem` }, seta, h('div', {}, conteudo)));
+    });
+    const tr = h('tr', { class: nivel ? 'linha-filha' : null, hidden: !visivel, onclick: aoClicar ? () => aoClicar(l) : null, tabIndex: aoClicar ? 0 : null,
+      onkeydown: aoClicar ? (e) => { if (e.key === 'Enter') aoClicar(l); } : null }, celulas);
+    return [tr, ...subs.flatMap((f) => linhasDe(f, nivel + 1, visivel && aberto))];
+  }
   function desenhar() {
-    let ls = linhas;
-    if (estado) {
-      const c = colunas[estado.col];
-      ls = [...linhas].sort((x, y) => {
-        const vx = valor(c, x), vy = valor(c, y);
-        if (vx == null || vx === '') return 1;
-        if (vy == null || vy === '') return -1;
-        return comparar(vx, vy) * estado.dir;
-      });
-    }
+    const ls = ordenar(linhas);
     limpar(caixa, h('table', { class: 'tabela' + (aoClicar ? ' clicavel' : '') },
       h('thead', {}, h('tr', {}, colunas.map((c, i) => {
         const pode = c.k || c.ord;
@@ -289,9 +310,7 @@ export function tabela(colunas, linhas, { aoClicar, vazio = 'Nada encontrado.', 
           onclick: () => { estado = estado?.col === i ? { col: i, dir: -estado.dir } : { col: i, dir: 1 }; desenhar(); },
           onkeydown: (e) => { if (e.key === 'Enter') e.target.click(); } }, c.rotulo, h('span', { class: 'seta' }, seta));
       }))),
-      h('tbody', {}, ls.map((l) => h('tr', { onclick: aoClicar ? () => aoClicar(l) : null, tabIndex: aoClicar ? 0 : null,
-        onkeydown: aoClicar ? (e) => { if (e.key === 'Enter') aoClicar(l); } : null },
-        colunas.map((c) => h('td', { class: c.classe, 'data-rotulo': c.rotulo }, c.f ? c.f(l) : (l[c.k] ?? ''))))))));
+      h('tbody', {}, ls.flatMap((l) => linhasDe(l, 0, true)))));
   }
   desenhar();
   return caixa;

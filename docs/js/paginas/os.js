@@ -6,7 +6,7 @@ import {
 } from '../base.js';
 import { editarPrazo, colunasPrazo, ordenarPrazos, podeAbrirPrazo } from './prazos.js';
 import { editarAtividade, colunasCronograma, editarCronogramaEmTabela, atividadesDaOS } from './cronograma.js';
-import { editarTarefa, abrirTarefa, etiquetaTarefa, textoTarefa, pedirApoio } from './tarefas.js';
+import { editarTarefa, abrirTarefa, etiquetaTarefa, textoTarefa, pedirApoio, arvoreTarefas } from './tarefas.js';
 import { abaFinanceiro } from './financeiro.js';
 import { dadosOsDaProposta } from './propostas.js';
 
@@ -366,6 +366,7 @@ async function abaTarefas(el, ctx) {
   const { os, podeEditar } = ctx;
   const linhas = await q(sb.from('v_tarefa').select('*').eq('os_id', os.id).order('situacao').order('prazo', { nullsFirst: false }));
   const recarregar = () => abaTarefas(el, ctx);
+  const arv = arvoreTarefas(linhas);
   limpar(el, secao('Tarefas',
     botao('Pedir apoio técnico', () => pedirApoio(recarregar, os.id)),
     podeEditar ? botao('Nova tarefa', () => editarTarefa(null, recarregar, os.id), 'primario') : null,
@@ -376,7 +377,7 @@ async function abaTarefas(el, ctx) {
       { rotulo: 'Data de criação', f: (t) => fmtData(t.data_reuniao), ord: (t) => t.data_reuniao },
       { rotulo: 'Prazo', f: (t) => fmtData(t.prazo), ord: (t) => t.prazo },
       { rotulo: 'Situação', f: etiquetaTarefa, k: 'situacao' },
-    ], linhas, { aoClicar: (t) => abrirTarefa(t.id, recarregar), vazio: 'Nenhuma tarefa para esta OS.' })));
+    ], arv.raiz, { filhos: arv.filhos, aoClicar: (t) => abrirTarefa(t.id, recarregar), vazio: 'Nenhuma tarefa para esta OS.' })));
 }
 
 // ------------------------------------------------------------------ Documentos | Processos
