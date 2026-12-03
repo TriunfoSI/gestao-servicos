@@ -1,5 +1,5 @@
 import { sb, st, h, limpar, q, tabela, etiqueta, fmtData, fmtReais, fmtDataHora, perfil, cartao, chaveOS, eGestor, eFinanceiro } from '../base.js';
-import { abrirTarefa, etiquetaTarefa, retornoParaMim } from './tarefas.js';
+import { abrirTarefa, etiquetaTarefa, retornoParaMim, arvoreTarefas } from './tarefas.js';
 
 // Situação automática da OS (calculada no banco pela visão v_os_situacao):
 //   Pendência (vermelho)       -> algo técnico vencido (prazo, cronograma, verificação, tarefa, ART)
@@ -61,7 +61,9 @@ function tabelaTarefas(tarefas, soMeu, recarregar) {
   if (!tarefas.length) return h('p', { class: 'vazio' }, 'Nenhuma tarefa aberta ou concluída nos últimos 15 dias.');
   const corpo = h('tbody');
   const item = (rotulo, valor) => h('div', { class: 'item-detalhe' }, h('span', { class: 'rotulo-detalhe' }, rotulo), valor);
-  for (const t of tarefas) {
+  // subtarefas ficam dentro da tarefa de origem: aparecem quando ela é aberta
+  const arv = arvoreTarefas(tarefas);
+  const linhasDe = (t, nivel) => {
     const detalhe = h('tr', { class: 'detalhe-os', hidden: true },
       h('td', { colSpan: 2 },
         h('div', { class: 'itens-detalhe' },
@@ -73,14 +75,28 @@ function tabelaTarefas(tarefas, soMeu, recarregar) {
           soMeu ? null : item('Resp.', t.responsavel_iniciais || '—')),
         h('a', { href: '#/', class: 'abrir-os', onclick: (e) => { e.preventDefault(); abrirTarefa(t.id, recarregar); } }, 'Abrir a tarefa →')));
     const seta = h('span', { class: 'seta-retratil' }, '▸');
+    const subs = arv.filhos(t);
+    const subLinhas = subs.flatMap((s) => linhasDe(s, nivel + 1));
+    subLinhas.forEach((x) => { x.hidden = true; });
+    const qtd = subs.length ? h('small', { class: 'vinculo' }, `${subs.length} subtarefa${subs.length > 1 ? 's' : ''} · clique para ver`) : null;
     const texto = h('div', { class: 'resumo-3', title: t.descricao || '' }, t.descricao || '');
-    // aberta: mostra o texto inteiro da tarefa
-    const alternar = () => { detalhe.hidden = !detalhe.hidden; seta.textContent = detalhe.hidden ? '▸' : '▾'; texto.classList.toggle('resumo-3', detalhe.hidden); };
-    corpo.append(h('tr', { class: t.situacao === 'Concluída' ? 'concluida' : retornoParaMim(t) ? 'retorno' : null, tabIndex: 0, title: 'Clique para ver OS, cliente e prioridade', onclick: alternar,
+    // aberta: mostra o texto inteiro da tarefa e as subtarefas (fechar a tarefa fecha também as subtarefas abertas)
+    const alternar = () => {
+      const abrir = detalhe.hidden;
+      detalhe.hidden = !abrir; seta.textContent = abrir ? '▾' : '▸'; texto.classList.toggle('resumo-3', !abrir);
+      subLinhas.forEach((x) => { if (x.dataset.nivel === String(nivel + 1) && !x.classList.contains('detalhe-os')) x.hidden = !abrir; else if (!abrir) x.hidden = true; });
+      if (!abrir) subLinhas.forEach((x) => x.fecharSub?.());
+    };
+    const linha = h('tr', { class: [t.situacao === 'Concluída' ? 'concluida' : retornoParaMim(t) ? 'retorno' : null, nivel ? 'linha-filha' : null].filter(Boolean).join(' ') || null,
+      tabIndex: 0, title: 'Clique para ver OS, cliente e prioridade', onclick: alternar, 'data-nivel': nivel,
       onkeydown: (e) => { if (e.key === 'Enter') alternar(); } },
-      h('td', { 'data-rotulo': 'Tarefa', class: 'texto' }, h('div', { class: 'com-seta' }, seta, texto)),
-      h('td', { 'data-rotulo': 'Situação' }, etiquetaTarefa(t))), detalhe);
-  }
+      h('td', { 'data-rotulo': 'Tarefa', class: 'texto' }, h('div', { class: 'com-seta', style: nivel ? `padding-left: ${nivel * 1.2}rem` : null }, seta, h('div', {}, texto, qtd))),
+      h('td', { 'data-rotulo': 'Situação' }, etiquetaTarefa(t)));
+    linha.fecharSub = () => { detalhe.hidden = true; seta.textContent = '▸'; texto.classList.add('resumo-3'); };
+    detalhe.dataset.nivel = nivel;
+    return [linha, detalhe, ...subLinhas];
+  };
+  for (const t of arv.raiz) corpo.append(...linhasDe(t, 0));
   return h('div', { class: 'tabela-rolagem' }, h('table', { class: 'tabela clicavel tabela-os tabela-tarefas' },
     h('thead', {}, h('tr', {}, h('th', {}, 'Tarefa'), h('th', { class: 'col-sit' }, 'Situação'))),
     corpo));

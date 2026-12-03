@@ -24,10 +24,24 @@ export function etiquetaTarefa(t) {
 // Texto da tarefa nas listas, com o vínculo: "↳ subtarefa de ..." e/ou "2 de 3 subtarefas concluídas"
 // e, no apoio técnico, quem pediu
 export function textoTarefa(t) {
-  const sub = t.tarefa_pai_id ? h('small', { class: 'vinculo' }, '↳ Subtarefa de: ', resumo(t.tarefa_pai_descricao, 60)) : null;
+  const sub = t.tarefa_pai_id && !t._aninhada ? h('small', { class: 'vinculo' }, '↳ Subtarefa de: ', resumo(t.tarefa_pai_descricao, 60)) : null;
   const cont = t.subtarefas_total ? h('small', { class: 'vinculo' }, `${t.subtarefas_concluidas} de ${t.subtarefas_total} subtarefas concluídas`) : null;
   const solic = t.solicitante_id ? h('small', { class: 'vinculo' }, 'Apoio técnico pedido por ', t.solicitante_nome || '—') : null;
   return sub || cont || solic ? h('div', {}, t.descricao, solic, sub, cont) : t.descricao;
+}
+
+// Agrupa as subtarefas debaixo da tarefa de origem (quando a origem também está na lista).
+// Devolve as tarefas do primeiro nível e a função que dá as subtarefas de cada uma (para tabela(..., { filhos })).
+export function arvoreTarefas(linhas) {
+  const ids = new Set(linhas.map((t) => t.id));
+  const porPai = new Map();
+  const raiz = [];
+  for (const t of linhas) {
+    t._aninhada = !!(t.tarefa_pai_id && ids.has(t.tarefa_pai_id));
+    if (t._aninhada) { if (!porPai.has(t.tarefa_pai_id)) porPai.set(t.tarefa_pai_id, []); porPai.get(t.tarefa_pai_id).push(t); }
+    else raiz.push(t);
+  }
+  return { raiz, filhos: (t) => porPai.get(t.id) || [] };
 }
 
 async function opcoesOS() {
@@ -225,6 +239,7 @@ export async function paginaTarefas(el) {
     if (atualAte.value) c = c.lt('ultima_atualizacao', diaSeguinte(atualAte.value));
     const linhas = await q(c);
     const hojeStr = new Date().toLocaleDateString('sv-SE');
+    const arv = arvoreTarefas(linhas);
     limpar(area, h('p', { class: 'contagem' }, `${linhas.length} tarefas`), tabela([
       { rotulo: 'Tarefa', f: textoTarefa, k: 'descricao', classe: 'texto' },
       { rotulo: 'OS', f: (t) => t.os_numero ? `${t.os_numero} · ${t.cliente_curto}` : 'Geral', ord: (t) => chaveOS(t.os_numero) },
@@ -234,7 +249,7 @@ export async function paginaTarefas(el) {
       { rotulo: 'Prazo', f: (t) => h('span', { class: t.prazo && t.prazo < hojeStr && !['Concluída', 'Cancelada'].includes(t.situacao) ? 'txt-vermelho' : '' }, fmtData(t.prazo)), ord: (t) => t.prazo },
       { rotulo: 'Situação', f: etiquetaTarefa, k: 'situacao' },
       { rotulo: 'Atualizada', f: (t) => fmtData(t.ultima_atualizacao || t.atualizado_em), ord: (t) => t.ultima_atualizacao || t.atualizado_em },
-    ], linhas, { aoClicar: (t) => abrirTarefa(t.id, carregar), vazio: 'Nenhuma tarefa com estes filtros.' }));
+    ], arv.raiz, { filhos: arv.filhos, aoClicar: (t) => abrirTarefa(t.id, carregar), vazio: 'Nenhuma tarefa com estes filtros.' }));
   }
   [resp, sit, prio, criadoDe, criadoAte, atualDe, atualAte].forEach((x) => x.addEventListener('change', carregar));
   const limparFiltros = botao('Limpar filtros', () => { [criadoDe, criadoAte, atualDe, atualAte].forEach((x) => { x.value = ''; }); prio.value = ''; carregar(); });
@@ -242,7 +257,7 @@ export async function paginaTarefas(el) {
     h('div', { class: 'acoes-topo' },
       botao('Pedir apoio técnico', () => pedirApoio(carregar)),
       eGestor() ? botao('Nova tarefa', () => editarTarefa(null, carregar), 'primario') : null)),
-  h('p', { class: 'ajuda' }, 'Tarefas definidas nas reuniões técnicas. Clique numa tarefa para ver a orientação técnica, atualizar a situação e deixar o comentário do técnico. Em "Pedir apoio técnico", qualquer pessoa pede uma definição ou decisão a alguém; a resposta volta para quem pediu. Clique no título de uma coluna para ordenar (clique de novo para inverter).'),
+  h('p', { class: 'ajuda' }, 'Tarefas definidas nas reuniões técnicas. Clique numa tarefa para ver a orientação técnica, atualizar a situação e deixar o comentário do técnico. Em "Pedir apoio técnico", qualquer pessoa pede uma definição ou decisão a alguém; a resposta volta para quem pediu. As subtarefas ficam dentro da tarefa de origem: clique na seta ▸ para mostrá-las. Clique no título de uma coluna para ordenar (clique de novo para inverter).'),
   h('div', { class: 'filtros' }, resp, sit, prio, periodo('Criada de', criadoDe, criadoAte), periodo('Atualizada de', atualDe, atualAte), limparFiltros), area);
   await carregar();
 }
