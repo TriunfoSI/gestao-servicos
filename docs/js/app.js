@@ -11,6 +11,7 @@ import { paginaCadastros } from './paginas/cadastros.js';
 import { paginaFornecedores, paginaFornecedor } from './paginas/fornecedores.js';
 import { paginaBusca } from './paginas/busca.js';
 import { paginaPropostas, paginaProposta } from './paginas/propostas.js';
+import { prepararImpressaoDasTelas } from './impressao.js';
 
 const raiz = document.getElementById('app');
 
@@ -54,6 +55,7 @@ function menu() {
     nav, busca,
     h('div', { class: 'usuario' },
       h('span', { class: 'usuario-nome' }, st.eu.nome, h('small', {}, NOME_PERFIL[st.eu.perfil])),
+      h('button', { class: 'btn pequeno', title: 'Imprimir esta tela no layout padrão da Triunfo', onclick: () => print() }, '🖨 Imprimir'),
       h('button', { class: 'btn pequeno', onclick: async () => { await sb.auth.signOut(); location.hash = '#/'; iniciar(); } }, 'Sair')));
 }
 
@@ -165,6 +167,7 @@ async function iniciar() {
   navegar();
 }
 
+prepararImpressaoDasTelas();
 window.addEventListener('hashchange', navegar);
 window.addEventListener('propostas-alteradas', atualizarContadorPropostas);
 sb.auth.onAuthStateChange((evento) => { if (evento === 'PASSWORD_RECOVERY') telaNovaSenha(); });
