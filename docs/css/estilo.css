@@ -377,3 +377,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
 .marcar-campo label.marcar { display: flex; gap: .4rem; align-items: center; font-weight: 400; }
 .tabela-edicao tfoot th { border-top: 2px solid var(--linha); border-bottom: 0; text-transform: none; font-size: .88rem; color: var(--texto); padding: .45rem .3rem; }
 @media (max-width: 700px) { .tipos-pagamento { grid-template-columns: 1fr; } }
+
+/* botão Imprimir dentro da página */
+.btn-imprimir-pagina { float: right; margin: 0 0 .5rem .75rem; position: relative; z-index: 1; }
