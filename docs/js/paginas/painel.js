@@ -1,5 +1,5 @@
 import { sb, st, h, limpar, q, tabela, etiqueta, fmtData, fmtReais, fmtDataHora, perfil, cartao, chaveOS, eGestor, eFinanceiro } from '../base.js';
-import { abrirTarefa, etiquetaTarefa, retornoParaMim, arvoreTarefas } from './tarefas.js';
+import { abrirTarefa, etiquetaTarefa, retornoParaMim, arvoreTarefas, classeAlerta } from './tarefas.js';
 
 // Situação automática da OS (calculada no banco pela visão v_os_situacao):
 //   Pendência (vermelho)       -> algo técnico vencido (prazo, cronograma, verificação, tarefa, ART)
@@ -87,7 +87,7 @@ function tabelaTarefas(tarefas, soMeu, recarregar) {
       subLinhas.forEach((x) => { if (x.dataset.nivel === String(nivel + 1) && !x.classList.contains('detalhe-os')) x.hidden = !abrir; else if (!abrir) x.hidden = true; });
       if (!abrir) subLinhas.forEach((x) => x.fecharSub?.());
     };
-    const linha = h('tr', { class: [t.situacao === 'Concluída' ? 'concluida' : retornoParaMim(t) ? 'retorno' : null, nivel ? 'linha-filha' : null].filter(Boolean).join(' ') || null,
+    const linha = h('tr', { class: [t.situacao === 'Concluída' ? 'concluida' : retornoParaMim(t) ? 'retorno' : classeAlerta(t), nivel ? 'linha-filha' : null].filter(Boolean).join(' ') || null,
       tabIndex: 0, title: 'Clique para ver OS, cliente e prioridade', onclick: alternar, 'data-nivel': nivel,
       onkeydown: (e) => { if (e.key === 'Enter') alternar(); } },
       h('td', { 'data-rotulo': 'Tarefa', class: 'texto' }, h('div', { class: 'com-seta', style: nivel ? `padding-left: ${nivel * 1.2}rem` : null }, seta, h('div', {}, texto, qtd))),
