@@ -392,3 +392,21 @@ tr.linha-filha td:first-child .com-filhos::before, tr.linha-filha td:first-child
 /* tarefa de origem mostrada só pelo vínculo (não passou no filtro) */
 tr.contexto td { color: var(--suave); }
 tr.contexto td .etq { opacity: .7; }
+
+/* Tarefas: grupos retráteis (Tarefas, Subtarefas, Apoio Técnico) e alertas de prazo */
+.grupo-tarefas { background: var(--papel); border: 1px solid var(--linha); border-radius: var(--raio); padding: .6rem .8rem; margin-bottom: .9rem; box-shadow: var(--sombra); }
+.grupo-tarefas > summary { cursor: pointer; font-weight: 700; font-size: 1.02rem; padding: .15rem 0; }
+.grupo-tarefas > summary .grupo-alertas { margin-left: .6rem; font-weight: 400; }
+.grupo-tarefas > summary .grupo-alertas .etq { font-size: .76rem; }
+.grupo-tarefas[open] > summary { margin-bottom: .5rem; }
+.grupo-tarefas .vazio { padding: .4rem 0; }
+.alertas-prazo { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0 0 .5rem; }
+.alerta-chip { border: 1px solid transparent; border-radius: 99px; padding: .3rem .75rem; font-size: .88rem; cursor: pointer; font-family: inherit; }
+.alerta-chip.vermelho { background: var(--vermelho-f); color: var(--vermelho); }
+.alerta-chip.laranja { background: var(--laranja-f); color: var(--laranja); }
+.alerta-chip.amarelo { background: var(--amarelo-f); color: var(--amarelo); }
+.alerta-chip.ativo { border-color: currentColor; box-shadow: 0 0 0 1px currentColor inset; }
+.alerta-chip.zero { background: var(--cinza-f); color: var(--suave); cursor: default; }
+tr.alerta-vencida > td:first-child, tr.alerta-hoje > td:first-child { box-shadow: inset 4px 0 0 var(--vermelho); }
+tr.alerta-amanha > td:first-child { box-shadow: inset 4px 0 0 var(--laranja); }
+tr.alerta-3dias > td:first-child { box-shadow: inset 4px 0 0 #d9a400; }

@@ -18,7 +18,35 @@ export function etiquetaTarefa(t) {
   if (t.situacao === 'Concluída') return etiqueta(t.situacao_prazo || 'Concluída');
   if (retornoParaMim(t)) return etiqueta('Retorno recebido');
   if (t.situacao === 'Respondida') return etiqueta(t.situacao_prazo || 'Respondida');
-  return h('span', { class: 'etiquetas' }, etiqueta(t.situacao), t.situacao_prazo === 'Vencida' ? etiqueta('Vencida') : null);
+  const al = alertaPrazo(t);
+  return h('span', { class: 'etiquetas' }, etiqueta(t.situacao), al ? h('span', { class: `etq ${al.cor}` }, al.txt) : null);
+}
+
+// Alerta de prazo da tarefa aberta: vencida, vence hoje, vence amanhã ou vence em 2 ou 3 dias
+// (devolve null quando não há alerta). "grupo" junta os de 2 e 3 dias em "em até 3 dias".
+const diasAte = (data) => Math.round((new Date(data + 'T12:00:00') - new Date(new Date().toLocaleDateString('sv-SE') + 'T12:00:00')) / 864e5);
+export function alertaPrazo(t) {
+  if (!t.prazo || ['Concluída', 'Cancelada', 'Respondida'].includes(t.situacao)) return null;
+  const d = diasAte(t.prazo);
+  if (d < 0) return { grupo: 'vencida', txt: 'Vencida', cor: 'vermelho' };
+  if (d === 0) return { grupo: 'hoje', txt: 'Vence hoje', cor: 'vermelho' };
+  if (d === 1) return { grupo: 'amanha', txt: 'Vence amanhã', cor: 'laranja' };
+  if (d <= 3) return { grupo: '3dias', txt: `Vence em ${d} dias`, cor: 'amarelo' };
+  return null;
+}
+export const ALERTAS = [['vencida', 'Vencidas', 'vermelho'], ['hoje', 'Vencem hoje', 'vermelho'], ['amanha', 'Vencem amanhã', 'laranja'], ['3dias', 'Vencem em até 3 dias', 'amarelo']];
+export const classeAlerta = (t) => { const a = alertaPrazo(t); return a ? `alerta-${a.grupo}` : null; };
+
+// Ordem padrão das tarefas: prazo (mais próximo primeiro, sem prazo no fim) e depois prioridade (Alta, Média, Baixa).
+// Antes de tudo: retorno de apoio técnico para mim no topo e concluídas/canceladas no fim.
+const ORDEM_PRIO = { Alta: 1, 'Média': 2, Baixa: 3 };
+const faixa = (t) => (retornoParaMim(t) ? 0 : ['Concluída', 'Cancelada'].includes(t.situacao) ? 2 : 1);
+export function compararTarefas(a, b) {
+  const pa = a._prazoOrdem ?? a.prazo, pb = b._prazoOrdem ?? b.prazo;
+  return faixa(a) - faixa(b)
+    || String(pa || '9999').localeCompare(String(pb || '9999'))
+    || (ORDEM_PRIO[a.prioridade] || 4) - (ORDEM_PRIO[b.prioridade] || 4)
+    || String(b.data_reuniao || '').localeCompare(String(a.data_reuniao || ''));
 }
 
 // Texto da tarefa nas listas, com o vínculo: "↳ subtarefa de ..." e/ou "2 de 3 subtarefas concluídas"
@@ -41,7 +69,23 @@ export function arvoreTarefas(linhas) {
     if (t._aninhada) { if (!porPai.has(t.tarefa_pai_id)) porPai.set(t.tarefa_pai_id, []); porPai.get(t.tarefa_pai_id).push(t); }
     else raiz.push(t);
   }
+  // subtarefas na mesma ordem (prazo e prioridade); a tarefa de origem entra na ordem pelo prazo
+  // mais próximo entre ela e as subtarefas abertas, para a subtarefa urgente não ficar escondida no fim da lista
+  for (const l of porPai.values()) l.sort(compararTarefas);
+  const aberta = (t) => !['Concluída', 'Cancelada'].includes(t.situacao);
+  const maisProximo = (t) => [aberta(t) && !t._contexto ? t.prazo : null, ...(porPai.get(t.id) || []).map(maisProximo)]
+    .filter(Boolean).sort()[0] || null;
+  for (const t of raiz) t._prazoOrdem = (porPai.get(t.id) ? maisProximo(t) : null) || t.prazo;
+  raiz.sort(compararTarefas);
   return { raiz, filhos: (t) => porPai.get(t.id) || [] };
+}
+
+// Grupo da tarefa na lista: pedido de apoio técnico, tarefa com subtarefas (a origem e as subtarefas juntas) ou tarefa simples
+export const GRUPOS_TAREFA = ['Tarefas', 'Subtarefas', 'Apoio Técnico'];
+export function grupoTarefa(t, filhos) {
+  if (t.solicitante_id) return 'Apoio Técnico';
+  if (t.tarefa_pai_id || t.subtarefas_total || (filhos && filhos(t).length)) return 'Subtarefas';
+  return 'Tarefas';
 }
 
 async function opcoesOS() {
@@ -248,11 +292,35 @@ export async function paginaTarefas(el) {
       origens.forEach((o) => { o._contexto = true; ids.add(o.id); linhas.push(o); });
       faltam = [...new Set(origens.map((t) => t.tarefa_pai_id).filter((p) => p && !ids.has(p)))];
     }
+    todas = { achadas, linhas };
+    desenhar();
+  }
+
+  // Alertas de prazo: contagem clicável (filtra a lista pelo alerta; clicar de novo tira o filtro)
+  let todas = { achadas: [], linhas: [] };
+  let filtroAlerta = null;
+  const caixaAlertas = h('div', { class: 'alertas-prazo' });
+  const abertosGrupo = {};   // grupos começam fechados; o que a pessoa abrir continua aberto ao mudar os filtros
+  function desenhar() {
+    const { achadas, linhas } = todas;
+    const conta = {};
+    achadas.forEach((t) => { const a = alertaPrazo(t); if (a) conta[a.grupo] = (conta[a.grupo] || 0) + 1; });
+    if (filtroAlerta && !conta[filtroAlerta]) filtroAlerta = null;
+    limpar(caixaAlertas, ALERTAS.map(([g, rotulo, cor]) => h('button', { type: 'button',
+      class: `alerta-chip ${cor}${conta[g] ? '' : ' zero'}${filtroAlerta === g ? ' ativo' : ''}`, disabled: !conta[g],
+      title: conta[g] ? (filtroAlerta === g ? 'Clique para mostrar todas' : 'Clique para ver só estas') : 'Nenhuma',
+      onclick: () => { filtroAlerta = filtroAlerta === g ? null : g; desenhar(); } }, h('strong', {}, String(conta[g] || 0)), ' ', rotulo)));
+    // com alerta escolhido: só as tarefas desse alerta (+ as de origem delas, em cinza, para não perder o vínculo)
+    const porId = new Map(linhas.map((t) => [t.id, t]));
+    const passa = new Set(filtroAlerta ? achadas.filter((t) => alertaPrazo(t)?.grupo === filtroAlerta).map((t) => t.id) : achadas.map((t) => t.id));
+    const mostrar = new Set();
+    for (const id of passa) { let t = porId.get(id); while (t && !mostrar.has(t.id)) { mostrar.add(t.id); t = porId.get(t.tarefa_pai_id); } }
+    const visiveis = linhas.filter((t) => mostrar.has(t.id));
+    visiveis.forEach((t) => { t._contexto = !passa.has(t.id); });
+    const extras = visiveis.length - passa.size;
     const hojeStr = new Date().toLocaleDateString('sv-SE');
-    const arv = arvoreTarefas(linhas);
-    const extras = linhas.length - achadas.length;
-    limpar(area, h('p', { class: 'contagem' }, `${achadas.length} tarefas`,
-      extras ? h('small', {}, ` · mais ${extras} tarefa${extras > 1 ? 's' : ''} de origem mostrada${extras > 1 ? 's' : ''} pelo vínculo (em cinza)`) : null), tabela([
+    const arv = arvoreTarefas(visiveis);
+    const colunas = [
       { rotulo: 'Tarefa', f: textoTarefa, k: 'descricao', classe: 'texto' },
       { rotulo: 'OS', f: (t) => t.os_numero ? `${t.os_numero} · ${t.cliente_curto}` : 'Geral', ord: (t) => chaveOS(t.os_numero) },
       { rotulo: 'Resp.', k: 'responsavel_iniciais' },
@@ -261,15 +329,37 @@ export async function paginaTarefas(el) {
       { rotulo: 'Prazo', f: (t) => h('span', { class: t.prazo && t.prazo < hojeStr && !['Concluída', 'Cancelada'].includes(t.situacao) ? 'txt-vermelho' : '' }, fmtData(t.prazo)), ord: (t) => t.prazo },
       { rotulo: 'Situação', f: etiquetaTarefa, k: 'situacao' },
       { rotulo: 'Atualizada', f: (t) => fmtData(t.ultima_atualizacao || t.atualizado_em), ord: (t) => t.ultima_atualizacao || t.atualizado_em },
-    ], arv.raiz, { filhos: arv.filhos, abrir: (t) => t._contexto, classeLinha: (t) => (t._contexto ? 'contexto' : null), aoClicar: (t) => abrirTarefa(t.id, carregar), vazio: 'Nenhuma tarefa com estes filtros.' }));
+    ];
+    // três grupos retráteis (fechados ao carregar, com a quantidade e os alertas no cabeçalho): Tarefas, Subtarefas e Apoio Técnico
+    const grupos = GRUPOS_TAREFA.map((nome) => {
+      const raiz = arv.raiz.filter((t) => grupoTarefa(t, arv.filhos) === nome);
+      const contar = (t) => (t._contexto ? 0 : 1) + arv.filhos(t).reduce((n, f) => n + contar(f), 0);
+      const qtd = raiz.reduce((n, t) => n + contar(t), 0);
+      // alertas do grupo, no cabeçalho (o grupo pode estar fechado)
+      const doGrupo = {};
+      const somar = (t) => { const a = t._contexto ? null : alertaPrazo(t); if (a) doGrupo[a.grupo] = (doGrupo[a.grupo] || 0) + 1; arv.filhos(t).forEach(somar); };
+      raiz.forEach(somar);
+      const resumo = ALERTAS.filter(([g]) => doGrupo[g]).map(([g, rotulo, cor]) => h('span', { class: `etq ${cor}` }, `${doGrupo[g]} ${doGrupo[g] === 1 ? rotulo.replace('Vencidas', 'Vencida').replace('Vencem', 'Vence') : rotulo}`));
+      // fechado ao carregar; abre sozinho quando um alerta é escolhido
+      const det = h('details', { class: 'grupo-tarefas', open: filtroAlerta ? qtd > 0 : abertosGrupo[nome] === true,
+        ontoggle: () => { if (!filtroAlerta) abertosGrupo[nome] = det.open; } },
+        h('summary', {}, h('span', { class: 'grupo-nome' }, `${nome} (${qtd})`), resumo.length ? h('span', { class: 'grupo-alertas' }, resumo) : null),
+        tabela(colunas, raiz, { filhos: arv.filhos, abrir: (t) => t._contexto, classeLinha: (t) => [t._contexto ? 'contexto' : null, t._contexto ? null : classeAlerta(t)].filter(Boolean).join(' ') || null,
+          aoClicar: (t) => abrirTarefa(t.id, carregar), vazio: 'Nenhuma tarefa neste grupo com estes filtros.' }));
+      return det;
+    });
+    limpar(area, h('p', { class: 'contagem' }, `${passa.size} tarefas`,
+      filtroAlerta ? h('small', {}, ` · só "${ALERTAS.find((x) => x[0] === filtroAlerta)[1].toLowerCase()}"`) : null,
+      extras ? h('small', {}, ` · mais ${extras} tarefa${extras > 1 ? 's' : ''} de origem mostrada${extras > 1 ? 's' : ''} pelo vínculo (em cinza)`) : null),
+    passa.size ? grupos : h('p', { class: 'vazio' }, 'Nenhuma tarefa com estes filtros.'));
   }
   [resp, sit, prio, criadoDe, criadoAte, atualDe, atualAte].forEach((x) => x.addEventListener('change', carregar));
-  const limparFiltros = botao('Limpar filtros', () => { [criadoDe, criadoAte, atualDe, atualAte].forEach((x) => { x.value = ''; }); prio.value = ''; carregar(); });
+  const limparFiltros = botao('Limpar filtros', () => { [criadoDe, criadoAte, atualDe, atualAte].forEach((x) => { x.value = ''; }); prio.value = ''; filtroAlerta = null; carregar(); });
   limpar(el, h('div', { class: 'titulo-pagina' }, h('h1', {}, 'Tarefas'),
     h('div', { class: 'acoes-topo' },
       botao('Pedir apoio técnico', () => pedirApoio(carregar)),
       eGestor() ? botao('Nova tarefa', () => editarTarefa(null, carregar), 'primario') : null)),
-  h('p', { class: 'ajuda' }, 'Tarefas definidas nas reuniões técnicas. Clique numa tarefa para ver a orientação técnica, atualizar a situação e deixar o comentário do técnico. Em "Pedir apoio técnico", qualquer pessoa pede uma definição ou decisão a alguém; a resposta volta para quem pediu. As subtarefas ficam dentro da tarefa de origem: clique na seta ▸ para mostrá-las. Clique no título de uma coluna para ordenar (clique de novo para inverter).'),
-  h('div', { class: 'filtros' }, resp, sit, prio, periodo('Criada de', criadoDe, criadoAte), periodo('Atualizada de', atualDe, atualAte), limparFiltros), area);
+  h('p', { class: 'ajuda' }, 'Tarefas definidas nas reuniões técnicas. Clique numa tarefa para ver a orientação técnica, atualizar a situação e deixar o comentário do técnico. Em "Pedir apoio técnico", qualquer pessoa pede uma definição ou decisão a alguém; a resposta volta para quem pediu. A lista vem em três grupos (Tarefas, Subtarefas e Apoio Técnico), em ordem de prazo e depois de prioridade. Os grupos começam fechados, com a quantidade de tarefas e os alertas de vencimento no cabeçalho: clique no nome do grupo para abrir ou fechar. No grupo Subtarefas, as subtarefas ficam dentro da tarefa de origem: clique na seta ▸ para mostrá-las. Os alertas acima da lista mostram as tarefas vencidas e as que vencem hoje, amanhã ou em até 3 dias; clique num alerta para ver só essas. Clique no título de uma coluna para ordenar (clique de novo para inverter).'),
+  h('div', { class: 'filtros' }, resp, sit, prio, periodo('Criada de', criadoDe, criadoAte), periodo('Atualizada de', atualDe, atualAte), limparFiltros), caixaAlertas, area);
   await carregar();
 }
