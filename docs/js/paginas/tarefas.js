@@ -359,7 +359,6 @@ export async function paginaTarefas(el) {
     h('div', { class: 'acoes-topo' },
       botao('Pedir apoio técnico', () => pedirApoio(carregar)),
       eGestor() ? botao('Nova tarefa', () => editarTarefa(null, carregar), 'primario') : null)),
-  h('p', { class: 'ajuda' }, 'Tarefas definidas nas reuniões técnicas. Clique numa tarefa para ver a orientação técnica, atualizar a situação e deixar o comentário do técnico. Em "Pedir apoio técnico", qualquer pessoa pede uma definição ou decisão a alguém; a resposta volta para quem pediu. A lista vem em três grupos (Tarefas, Subtarefas e Apoio Técnico), em ordem de prazo e depois de prioridade. Os grupos começam fechados, com a quantidade de tarefas e os alertas de vencimento no cabeçalho: clique no nome do grupo para abrir ou fechar. No grupo Subtarefas, as subtarefas ficam dentro da tarefa de origem: clique na seta ▸ para mostrá-las. Os alertas acima da lista mostram as tarefas vencidas e as que vencem hoje, amanhã ou em até 3 dias; clique num alerta para ver só essas. Clique no título de uma coluna para ordenar (clique de novo para inverter).'),
   h('div', { class: 'filtros' }, resp, sit, prio, periodo('Criada de', criadoDe, criadoAte), periodo('Atualizada de', atualDe, atualAte), limparFiltros), caixaAlertas, area);
   await carregar();
 }
