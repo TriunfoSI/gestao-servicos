@@ -206,12 +206,13 @@ export async function paginaPainel(el) {
   );
 
   // ------------------------------------------------ quadros Prazos e Tarefas
+  // quadro estreito (1/3 da tela): situação vai embaixo da data e o cliente embaixo da OS, sem barra de rolagem
   const colPrazo = [
-    { rotulo: 'Data', ord: (p) => p.data_termino, f: (p) => h('span', { class: p.situacao === 'Vencido' ? 'txt-vermelho nowrap' : 'nowrap' }, fmtData(p.data_termino)) },
+    { rotulo: 'Data', ord: (p) => p.data_termino, f: (p) => [h('span', { class: p.situacao === 'Vencido' ? 'txt-vermelho nowrap' : 'nowrap' }, fmtData(p.data_termino)),
+      h('div', {}, etiqueta(p.situacao))] },
     { rotulo: 'OS', ord: (p) => chaveOS(p.os_numero), f: (p) => [h('a', { href: `#/os/${p.os_id}/${p.aba || 'prazos'}`, class: 'nowrap' }, p.os_numero || '—'),
-      p.cliente_curto ? h('small', { class: 'bloco' }, p.cliente_curto) : null] },
+      p.cliente_curto ? h('small', { class: 'bloco cliente-prazo' }, p.cliente_curto) : null] },
     { rotulo: 'Descrição', k: 'descricao', classe: 'texto', f: (p) => h('div', { class: 'resumo-3', title: p.descricao || '' }, p.descricao || '') },
-    { rotulo: 'Situação', k: 'situacao', f: (p) => etiqueta(p.situacao) },
   ];
   const quadro = (titulo, detalhe, href, conteudo) => h('section', { class: 'secao quadro-inicio' },
     h('div', { class: 'secao-topo' }, h('h3', {}, titulo, detalhe), h('a', { href }, 'Ver tudo')),
@@ -249,7 +250,7 @@ export async function paginaPainel(el) {
     h('div', { class: 'tres-quadros' },
       quadro(soMeu ? 'Minhas OS' : fin ? 'OS com pendência comercial' : 'Ordens de serviço', tituloOs, '#/os', caixaOs),
       quadro('Prazos', h('small', {}, ` · ${aVencer.length} a vencer, ${vencidos.length} vencidos`), '#/prazos',
-        h('div', { class: 'caixa-rolagem' }, tabela(colPrazo, [...aVencer, ...vencidos, ...prazos.filter((p) => p.situacao === 'Sem data')], { vazio: fin ? 'Nenhuma parcela ou prazo do financeiro em aberto.' : 'Nenhum prazo em aberto.' }))),
+        h('div', { class: 'caixa-rolagem prazos-inicio' }, tabela(colPrazo, [...aVencer, ...vencidos, ...prazos.filter((p) => p.situacao === 'Sem data')], { vazio: fin ? 'Nenhuma parcela ou prazo do financeiro em aberto.' : 'Nenhum prazo em aberto.' }))),
       quadro(soMeu || fin ? 'Minhas tarefas' : 'Tarefas', h('small', {}, ` · ${tarefas.length} abertas, ${concluidas.length} concluídas (15 dias)`), '#/tarefas',
         h('div', { class: 'caixa-rolagem' }, tabelaTarefas([...tarefas, ...concluidas], soMeu || fin, () => paginaPainel(el))))),
   );
