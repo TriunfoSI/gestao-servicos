@@ -274,6 +274,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
 .tres-quadros > .secao { margin: 0; min-width: 0; }
 .tres-quadros .caixa-rolagem { max-height: calc(100vh - 330px); min-height: 16rem; }
 .tres-quadros .tabela { font-size: .86rem; }
+.prazos-inicio .tabela td.texto { min-width: 0; }
+.prazos-inicio .cliente-prazo { max-width: 10rem; overflow-wrap: break-word; }
+.prazos-inicio .resumo-3 { overflow-wrap: break-word; }
 .cartao.clicavel { cursor: pointer; }
 .cartao.clicavel:hover { border-color: #b9c4bf; }
 .cartao.ativo { outline: 2px solid var(--vermelho); outline-offset: -1px; }
