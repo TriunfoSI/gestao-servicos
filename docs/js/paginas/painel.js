@@ -154,8 +154,8 @@ export async function paginaPainel(el) {
   // parcela vira uma linha no quadro Prazos (mesmo formato de v_prazo)
   const hojeTxt = new Date().toLocaleDateString('sv-SE');
   const prazos = [...prazosBase, ...parcelas.map((pa) => ({
-    data_termino: pa.data_prevista, os_id: pa.os_id, os_numero: pa.os_numero, aba: 'financeiro',
-    descricao: [`Parcela ${pa.numero ?? ''}${pa.total_parcelas ? '/' + pa.total_parcelas : ''}`, pa.cliente_curto, fmtReais(pa.valor)].filter(Boolean).join(' · '),
+    data_termino: pa.data_prevista, os_id: pa.os_id, os_numero: pa.os_numero, cliente_curto: pa.cliente_curto, aba: 'financeiro',
+    descricao: [`Parcela ${pa.numero ?? ''}${pa.total_parcelas ? '/' + pa.total_parcelas : ''}`, fmtReais(pa.valor)].filter(Boolean).join(' · '),
     situacao: pa.data_prevista < hojeTxt ? 'Vencido' : 'A vencer',
     dias_restantes: Math.round((new Date(pa.data_prevista + 'T00:00') - new Date(hojeTxt + 'T00:00')) / 864e5),
   }))].sort((a, b) => String(a.data_termino || '9999').localeCompare(String(b.data_termino || '9999')));
@@ -208,7 +208,8 @@ export async function paginaPainel(el) {
   // ------------------------------------------------ quadros Prazos e Tarefas
   const colPrazo = [
     { rotulo: 'Data', ord: (p) => p.data_termino, f: (p) => h('span', { class: p.situacao === 'Vencido' ? 'txt-vermelho nowrap' : 'nowrap' }, fmtData(p.data_termino)) },
-    { rotulo: 'OS', ord: (p) => chaveOS(p.os_numero), f: (p) => h('a', { href: `#/os/${p.os_id}/${p.aba || 'prazos'}`, class: 'nowrap' }, p.os_numero || '—') },
+    { rotulo: 'OS', ord: (p) => chaveOS(p.os_numero), f: (p) => [h('a', { href: `#/os/${p.os_id}/${p.aba || 'prazos'}`, class: 'nowrap' }, p.os_numero || '—'),
+      p.cliente_curto ? h('small', { class: 'bloco' }, p.cliente_curto) : null] },
     { rotulo: 'Descrição', k: 'descricao', classe: 'texto', f: (p) => h('div', { class: 'resumo-3', title: p.descricao || '' }, p.descricao || '') },
     { rotulo: 'Situação', k: 'situacao', f: (p) => etiqueta(p.situacao) },
   ];
