@@ -284,26 +284,6 @@ ${tabelaDoc([
   escreverDocumento(janela, { titulo: 'Contas a receber', subtitulo: titulo, corpo, rodape: `Contas a receber · ${titulo}` });
 }
 
-function imprimirValoresOS(ls, titulo, explicacao) {
-  const janela = novaAbaDocumento(aviso);
-  if (!janela) return;
-  const vals = ls.map((o) => o.valor_contrato ?? o.valor_proposta).filter((v) => v != null);
-  const corpo = `${explicacao ? `<p>${esc(explicacao)}</p>` : ''}
-${tabelaDoc([
-    ['OS', (o) => esc(o.numero || '#' + o.id), 'nw'], ['Cliente', (o) => esc(o.cliente_curto)], ['Título', (o) => esc(o.titulo)],
-    ['Categoria', (o) => esc([o.categoria, o.subcategoria].filter(Boolean).join(' › '))], ['Aceite', (o) => fmtData(o.data_aceite), 'nw'],
-    ['Proposta', (o) => esc(o.proposta), 'nw'],
-    ['Valor da proposta', (o) => (o.valor_proposta != null ? fmtReais(o.valor_proposta) : ''), 'num'],
-    ['Valor do contrato', (o) => (o.valor_contrato != null ? fmtReais(o.valor_contrato) : ''), 'num'],
-  ], ls, 'Nenhuma OS com valor nestes filtros.')}
-${vals.length ? `<div class="total">
-  <div><span>Menor valor</span><span>${fmtReais(Math.min(...vals))}</span></div>
-  <div><span>Maior valor</span><span>${fmtReais(Math.max(...vals))}</span></div>
-  <div class="grande"><span>Valor médio (${vals.length} OS)</span><span>${fmtReais(vals.reduce((a, v) => a + v, 0) / vals.length)}</span></div>
-</div>` : ''}`;
-  escreverDocumento(janela, { titulo: 'Valores por OS', subtitulo: titulo, corpo, rodape: `Valores por OS · ${titulo}` });
-}
-
 // ------------------------------------------------------------------ aba Financeiro dentro da OS
 export async function abaFinanceiro(el, ctx) {
   const { os } = ctx;
@@ -436,23 +416,7 @@ export function datasDoPeriodo(chave) {
 // ------------------------------------------------------------------ tela Financeiro (contas a receber)
 export async function paginaFinanceiro(el) {
   const filtro = h('select', {}, h('option', { value: 'abertas' }, 'Parcelas em aberto'), h('option', { value: 'atrasadas' }, 'Só com previsão vencida'),
-    h('option', { value: 'pagas' }, 'Pagas'), h('option', { value: 'todas' }, 'Todas (abertas e pagas)'), h('option', { value: 'conferir' }, 'A conferir (importação)'),
-    h('option', { value: 'valores' }, 'Valores por OS (comparar)'));
-  const cat = h('select', { title: 'Categoria da OS' }, h('option', { value: '' }, 'Todas as categorias'), opcoesLista('os_categoria', 'descricao', false).map(([v, t]) => h('option', { value: v }, t)));
-  const subcat = h('select', { title: 'Subcategoria da OS' }, h('option', { value: '' }, 'Todas as subcategorias'));
-  cat.addEventListener('change', () => {
-    limpar(subcat, h('option', { value: '' }, 'Todas as subcategorias'),
-      (st.listas.os_subcategoria || []).filter((x) => String(x.categoria_id) === cat.value).map((x) => h('option', { value: x.id }, x.descricao)));
-  });
-  // categoria de cada OS (a parcela não tem categoria: vem da OS)
-  const listaOS = await q(sb.from('v_os').select('id,numero,titulo,cliente_curto,categoria_id,subcategoria_id,categoria,subcategoria,data_aceite,sit_contrato'));
-  const osPorId = new Map(listaOS.map((o) => [o.id, o]));
-  const daCategoria = (osId) => {
-    if (!cat.value) return true;
-    const o = osPorId.get(osId);
-    return !!o && String(o.categoria_id) === cat.value && (!subcat.value || String(o.subcategoria_id) === subcat.value);
-  };
-  const nomeCategoria = () => [cat.value ? cat.options[cat.selectedIndex].text : '', subcat.value ? subcat.options[subcat.selectedIndex].text : ''].filter(Boolean).join(' › ');
+    h('option', { value: 'pagas' }, 'Pagas'), h('option', { value: 'todas' }, 'Todas (abertas e pagas)'), h('option', { value: 'conferir' }, 'A conferir (importação)'));
   const periodo = h('select', { title: 'Período' }, PERIODOS.map(([v, t]) => h('option', { value: v }, t)));
   const de = h('input', { type: 'date', title: 'De' }), ate = h('input', { type: 'date', title: 'Até' });
   const busca = h('input', { type: 'search', placeholder: 'Buscar por OS ou cliente' });
@@ -468,7 +432,6 @@ export async function paginaFinanceiro(el) {
   let consulta = 0;
   async function carregar() {
     const minha = ++consulta;
-    if (filtro.value === 'valores') return carregarValores(minha);
     let c = sb.from('v_parcela').select('*');
     if (filtro.value === 'pagas') c = c.eq('situacao', 'Pago').order('data_pagamento', { ascending: false });
     else if (filtro.value === 'conferir') c = c.not('revisar_migracao', 'is', null).order('os_id');
@@ -499,7 +462,7 @@ export async function paginaFinanceiro(el) {
   let visiveis = [];
   function mostrar() {
     const b = busca.value.trim().toLowerCase();
-    const ls = visiveis = linhas.filter((p) => daCategoria(p.os_id) && (!b || [p.os_numero, p.cliente_curto, p.os_titulo].some((x) => x && x.toLowerCase().includes(b))));
+    const ls = visiveis = linhas.filter((p) => !b || [p.os_numero, p.cliente_curto, p.os_titulo].some((x) => x && x.toLowerCase().includes(b)));
     const total = ls.reduce((s, p) => s + Number(p.valor), 0);
     const pagas = filtro.value === 'pagas';
     const porMes = {};
@@ -523,56 +486,6 @@ export async function paginaFinanceiro(el) {
         { rotulo: '', f: (p) => !['Pago', 'Cancelada'].includes(p.situacao) ? h('button', { class: 'btn pequeno', onclick: (e) => { e.stopPropagation(); marcarPago(p, carregar); } }, 'Pago') : '' },
       ], ls, { aoClicar: (p) => editarParcela(p, p.os_id, carregar), vazio: 'Nenhuma parcela com estes filtros.' }));
   }
-
-  // ---------------- Valores por OS: uma linha por OS, para comparar valores de OS da mesma categoria
-  let valores = [];
-  async function carregarValores(minha) {
-    const [fin, props] = await Promise.all([
-      q(sb.from('v_os_financeiro').select('os_id,valor_final,recebido')),
-      q(sb.from('proposta').select('os_id,numero,valor').not('os_id', 'is', null).order('id')),
-    ]);
-    if (minha !== consulta) return;
-    const finPorOS = new Map(fin.map((x) => [x.os_id, x]));
-    const propPorOS = new Map();
-    props.forEach((p) => { if (p.valor != null || !propPorOS.has(p.os_id)) propPorOS.set(p.os_id, p); });   // a mais recente com valor
-    valores = listaOS.map((o) => {
-      const f = finPorOS.get(o.id), p = propPorOS.get(o.id);
-      return { ...o, proposta: p?.numero || '', valor_proposta: p?.valor != null ? Number(p.valor) : null,
-        valor_contrato: f && Number(f.valor_final) ? Number(f.valor_final) : null, recebido: f ? Number(f.recebido) : null };
-    }).filter((o) => o.valor_proposta != null || o.valor_contrato != null);
-    limpar(explica, 'Uma linha por OS, com o valor da proposta e o valor do contrato (soma das parcelas não canceladas + ajustes). '
-      + 'Escolha a categoria para comparar os valores praticados na mesma área.'
-      + (de.value || ate.value ? ' O período (de / até) filtra pela data de aceite da OS.' : ''));
-    mostrarValores();
-  }
-  function mostrarValores() {
-    const b = busca.value.trim().toLowerCase();
-    const ls = visiveis = valores.filter((o) => daCategoria(o.id) &&
-      (!de.value || (o.data_aceite && o.data_aceite >= de.value)) && (!ate.value || (o.data_aceite && o.data_aceite <= ate.value)) &&
-      (!b || [o.numero, o.cliente_curto, o.titulo, o.proposta].some((x) => x && String(x).toLowerCase().includes(b))));
-    const vals = ls.map((o) => o.valor_contrato ?? o.valor_proposta).filter((v) => v != null);
-    const soma = vals.reduce((a, v) => a + v, 0);
-    limpar(area,
-      h('div', { class: 'cartoes' },
-        cartao('OS com valor', String(ls.length), nomeCategoria() || 'todas as categorias', 'azul'),
-        vals.length ? [cartao('Valor médio', fmtReais(soma / vals.length), 'contrato (ou proposta)', 'amarelo'),
-          cartao('Menor valor', fmtReais(Math.min(...vals))), cartao('Maior valor', fmtReais(Math.max(...vals)))] : null),
-      tabela([
-        { rotulo: 'OS', ord: (o) => chaveOS(o.numero), f: (o) => h('a', { href: `#/os/${o.id}/financeiro`, onclick: (e) => e.stopPropagation() }, o.numero || '#' + o.id) },
-        { rotulo: 'Cliente', k: 'cliente_curto' },
-        { rotulo: 'Título', k: 'titulo', classe: 'texto' },
-        { rotulo: 'Categoria', classe: 'col-categoria', ord: (o) => [o.categoria, o.subcategoria].join(' '), f: (o) => o.categoria ? [o.categoria, o.subcategoria ? h('small', { class: 'bloco' }, o.subcategoria) : null] : '' },
-        { rotulo: 'Aceite', f: (o) => fmtData(o.data_aceite), ord: (o) => o.data_aceite },
-        { rotulo: 'Proposta', k: 'proposta' },
-        { rotulo: 'Valor da proposta', f: (o) => o.valor_proposta != null ? fmtReais(o.valor_proposta) : '', classe: 'num', ord: (o) => o.valor_proposta },
-        { rotulo: 'Valor do contrato', f: (o) => o.valor_contrato != null ? fmtReais(o.valor_contrato) : '', classe: 'num', ord: (o) => o.valor_contrato },
-        { rotulo: 'Recebido', f: (o) => o.recebido ? fmtReais(o.recebido) : '', classe: 'num', ord: (o) => o.recebido },
-      ], ls, { aoClicar: (o) => { location.hash = `#/os/${o.id}/financeiro`; }, vazio: 'Nenhuma OS com valor nestes filtros.',
-        ordem: { col: 7, dir: -1 } }));
-  }
-  const atualizar = () => (filtro.value === 'valores' ? mostrarValores() : mostrar());
-  [cat, subcat].forEach((x) => x.addEventListener('change', atualizar));
-
   periodo.addEventListener('change', () => {
     if (periodo.value !== 'personalizado') [de.value, ate.value] = datasDoPeriodo(periodo.value);
     else de.focus();
@@ -580,18 +493,16 @@ export async function paginaFinanceiro(el) {
   });
   [de, ate].forEach((x) => x.addEventListener('change', () => { periodo.value = de.value || ate.value ? 'personalizado' : ''; carregar(); }));
   filtro.addEventListener('change', carregar);
-  busca.addEventListener('input', atualizar);
-  const limparFiltros = botao('Limpar filtros', () => { filtro.value = 'abertas'; periodo.value = ''; de.value = ''; ate.value = ''; busca.value = '';
-    cat.value = ''; cat.dispatchEvent(new Event('change')); carregar(); });
+  busca.addEventListener('input', mostrar);
+  const limparFiltros = botao('Limpar filtros', () => { filtro.value = 'abertas'; periodo.value = ''; de.value = ''; ate.value = ''; busca.value = ''; carregar(); });
   const imprimir = botao('🖨 Imprimir lista', () => {
-    if (filtro.value === 'valores') return imprimirValoresOS(visiveis, nomeCategoria() || 'Todas as categorias', explica.textContent);
-    const quais = filtro.options[filtro.selectedIndex].text + (cat.value ? ' · ' + nomeCategoria() : '');
+    const quais = filtro.options[filtro.selectedIndex].text;
     const per = periodo.value && periodo.value !== 'personalizado' ? ' · ' + periodo.options[periodo.selectedIndex].text : '';
     imprimirContasReceber(visiveis, { titulo: quais + per, explicacao: [explica.textContent, busca.value.trim() ? `Busca: "${busca.value.trim()}".` : ''].filter(Boolean).join(' '),
       pagas: filtro.value === 'pagas' });
   });
   limpar(el, h('div', { class: 'titulo-pagina' }, h('h1', {}, 'Financeiro — contas a receber'), imprimir),
-    h('div', { class: 'filtros' }, filtro, cat, subcat, periodo, h('span', { class: 'periodo' }, h('span', {}, 'De'), de, h('span', {}, 'até'), ate), busca, limparFiltros),
+    h('div', { class: 'filtros' }, filtro, periodo, h('span', { class: 'periodo' }, h('span', {}, 'De'), de, h('span', {}, 'até'), ate), busca, limparFiltros),
     explica, area);
   await carregar();
 }
