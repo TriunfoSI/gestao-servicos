@@ -122,9 +122,11 @@ function editarRevisao(p, registro, depois) {
   const nova = !registro?.id;
   // regra: o primeiro envio ao cliente é a REV00; se a proposta já foi enviada sem revisão cadastrada, a primeira nova é REV01
   const jaEnviada = !!p.data_envio || JA_ENVIADA.includes(p.situacao);
+  const criarRev00 = nova && !p._revisoes.length && jaEnviada;   // guarda o envio original (valor inicial) como REV00
   const proximo = nova ? (p._revisoes.length ? Math.max(...p._revisoes.map((r) => r.numero)) + 1 : (jaEnviada ? 1 : 0)) : registro.numero;
   const form = formulario([
     { tipo: 'info', rotulo: `Revisão ${rev(proximo)}. A situação da revisão mais recente atualiza a proposta (Enviada, Aprovada, Não aprovada ou Em revisão).` },
+    criarRev00 ? { tipo: 'info', rotulo: `O envio original também será registrado como REV00 (Proposta Inicial${p.data_envio ? ', enviada em ' + fmtData(p.data_envio) : ''}${p.valor != null ? ', valor ' + fmtReais(p.valor) : ''}), para ficar no histórico.` } : null,
     { k: 'motivo', rotulo: 'Motivo da revisão', tipo: 'opcoes', opcoes: MOTIVOS, numerico: false, padrao: proximo === 0 ? 'Proposta Inicial' : null, largura: 2 },
     { k: 'elaborada_por_id', rotulo: 'Elaborada por', tipo: 'opcoes', opcoes: opcoesEquipe, padrao: st.eu.id },
     { k: 'situacao', rotulo: 'Situação', tipo: 'opcoes', opcoes: SIT_REVISAO, numerico: false, obrig: true, padrao: 'Enviada' },
@@ -134,7 +136,10 @@ function editarRevisao(p, registro, depois) {
     { k: 'observacao', rotulo: 'Observação', tipo: 'area', linhas: 2 },
   ], registro || {}, {
     aoSalvar: async (d) => {
-      if (nova) await q(sb.from('proposta_revisao').insert({ ...d, proposta_id: p.id, numero: proximo }));
+      if (nova) await q(sb.from('proposta_revisao').insert([
+        ...(criarRev00 ? [{ proposta_id: p.id, numero: 0, motivo: 'Proposta Inicial', situacao: 'Enviada', data_envio: p.data_envio || null,
+          valor: p.valor ?? null, elaborada_por_id: p.responsavel_id || null }] : []),
+        { ...d, proposta_id: p.id, numero: proximo }]));
       else await q(sb.from('proposta_revisao').update(d).eq('id', registro.id));
       aviso(nova ? `Revisão ${rev(proximo)} registrada.` : 'Revisão alterada.'); fechar(); depois();
     },
