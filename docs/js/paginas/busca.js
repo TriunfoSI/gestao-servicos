@@ -3,7 +3,7 @@ import { abrirTarefa } from './tarefas.js';
 
 // Áreas onde a busca procura (a chave é a mesma usada no banco, função busca_geral)
 export const AREAS = [
-  ['os', 'Ordens de serviço', 'nº, título, cliente, local, categoria e escopo'],
+  ['os', 'Ordens de serviço', 'nº, título, cliente, local, categoria, palavras-chave e escopo'],
   ['processos', 'Documentos|Processos', 'origem, número, assunto e situação'],
   ['produtos', 'Produtos técnicos', 'título, número, tipo e descrição'],
   ['tarefas', 'Tarefas', 'tarefa, orientação técnica, observação e comentários'],

@@ -422,3 +422,5 @@ tr.alerta-3dias > td:first-child { box-shadow: inset 4px 0 0 #d9a400; }
 .item-importar.desligado { opacity: .5; }
 .item-importar .etq { align-self: flex-start; }
 .item-importar textarea { font-family: inherit; }
+.palavras-chave { display: flex; flex-wrap: wrap; gap: .3rem; }
+.palavras-chave .etq { text-decoration: none; margin-right: 0; }

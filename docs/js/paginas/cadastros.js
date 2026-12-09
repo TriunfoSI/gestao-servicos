@@ -1,8 +1,11 @@
 import { secaoValoresReferencia } from './medicoes.js';
+import { sugerirPalavras, textoPalavras, listaPalavras } from '../palavras-chave.js';
 import { sb, st, h, limpar, q, tabela, editarRegistro, botao, secao, carregarListas, NOME_PERFIL, etiqueta, abrirJanela, aviso } from '../base.js';
 
 const LISTAS = [
-  ['servico', 'Serviços (catálogo do escopo)', [{ k: 'descricao', rotulo: 'Serviço', obrig: true, largura: 2 }, { k: 'area', rotulo: 'Área' }]],
+  ['servico', 'Serviços (catálogo do escopo)', [{ k: 'descricao', rotulo: 'Serviço', obrig: true, largura: 2 }, { k: 'area', rotulo: 'Área' },
+    { k: 'palavras_chave', rotulo: 'Palavras-chave (uma por linha)', tipo: 'area', linhas: 3,
+      ajuda: 'Vão para as OS que tiverem este serviço no escopo. Deixe em branco para itens que não são serviço (Objetivo, Pré-requisitos, Produtos Técnicos etc.).' }]],
   ['tipo_produto_tecnico', 'Tipos de produto técnico', [{ k: 'descricao', rotulo: 'Tipo', obrig: true, largura: 2 }]],
   ['tipo_servico_fornecedor', 'Tipos de serviço de fornecedores', [{ k: 'descricao', rotulo: 'Tipo de serviço', obrig: true, largura: 2 }]],
   ['os_situacao_detalhe', 'Detalhes da situação técnica da OS', [{ k: 'descricao', rotulo: 'Descrição', obrig: true, largura: 2 }]],
@@ -10,6 +13,22 @@ const LISTAS = [
   ['mov_tipo', 'Categorias de andamento', [{ k: 'descricao', rotulo: 'Descrição', obrig: true, largura: 2 }]],
   ['mov_situacao', 'Situações do andamento', [{ k: 'descricao', rotulo: 'Descrição', obrig: true, largura: 2 }]],
 ];
+
+// Serviço do catálogo: enquanto as palavras-chave estiverem vazias (ou do jeito que o sistema sugeriu),
+// elas acompanham o nome digitado. Depois que a pessoa mexe nelas, ficam como ela deixou.
+function sugerirNoServico(tabela, form) {
+  if (tabela !== 'servico') return form;
+  const nome = form.ctrls.descricao, palavras = form.ctrls.palavras_chave;
+  let sugerido = '';
+  const sugerir = () => {
+    if (palavras.value.trim() && palavras.value !== sugerido) return;
+    sugerido = textoPalavras(sugerirPalavras(nome.value));
+    palavras.value = sugerido;
+  };
+  nome.addEventListener('input', sugerir);
+  if (!palavras.value.trim()) sugerir();
+  return form;
+}
 
 export async function paginaCadastros(el, aba) {
   const recarregar = async () => { await carregarListas(); paginaCadastros(el); };
@@ -147,7 +166,7 @@ export async function paginaCadastros(el, aba) {
     secaoAtividades,
     await secaoValoresReferencia(recarregar),
     LISTAS.map(([t, titulo, campos], i) => h('details', { class: 'secao recolhivel' }, h('summary', {}, titulo, ' ', h('span', { class: 'contador' }, listas[i].length)),
-      h('div', { class: 'acoes esquerda' }, botao('Incluir', () => editarRegistro({ titulo: 'item', tabela: t, campos: [...campos, { k: 'ativo', rotulo: 'Ativo', tipo: 'marcar', padrao: true }], depois: recarregar }))),
-      tabela([...campos.map((c) => ({ rotulo: c.rotulo, k: c.k, classe: 'texto' })), { rotulo: 'Ativo', f: (r) => r.ativo === false ? 'Não' : 'Sim' }], listas[i],
-        { aoClicar: (r) => editarRegistro({ titulo: 'item', tabela: t, registro: r, campos: [...campos, { k: 'ativo', rotulo: 'Ativo', tipo: 'marcar' }], depois: recarregar }) }))));
+      h('div', { class: 'acoes esquerda' }, botao('Incluir', () => sugerirNoServico(t, editarRegistro({ titulo: 'item', tabela: t, campos: [...campos, { k: 'ativo', rotulo: 'Ativo', tipo: 'marcar', padrao: true }], depois: recarregar })))),
+      tabela([...campos.map((c) => c.k === 'palavras_chave' ? { rotulo: 'Palavras-chave', k: c.k, classe: 'texto', f: (r) => listaPalavras(r.palavras_chave).join(', ') } : { rotulo: c.rotulo, k: c.k, classe: 'texto' }), { rotulo: 'Ativo', f: (r) => r.ativo === false ? 'Não' : 'Sim' }], listas[i],
+        { aoClicar: (r) => sugerirNoServico(t, editarRegistro({ titulo: 'item', tabela: t, registro: r, campos: [...campos, { k: 'ativo', rotulo: 'Ativo', tipo: 'marcar' }], depois: recarregar })) }))));
 }
