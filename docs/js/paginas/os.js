@@ -9,6 +9,7 @@ import { editarAtividade, colunasCronograma, editarCronogramaEmTabela, atividade
 import { editarTarefa, abrirTarefa, etiquetaTarefa, textoTarefa, pedirApoio, arvoreTarefas } from './tarefas.js';
 import { abaFinanceiro } from './financeiro.js';
 import { dadosOsDaProposta } from './propostas.js';
+import { escopoDoDocx, chaveServico } from '../escopo-word.js';
 
 export const SIT_TECNICA = ['Não iniciado', 'Em andamento', 'Paralisado', 'Finalizado', 'Cancelado'];
 export const SIT_COMERCIAL = ['Em aberto', 'Paralisado', 'Encerrado', 'Cancelado'];
@@ -275,6 +276,88 @@ async function abaDados(el, { os, podeEditar, recarregar }) {
 }
 
 // ------------------------------------------------------------------ Escopo
+// Importa o escopo técnico do arquivo Word (.docx) da proposta: cada serviço da seção
+// "Escopo técnico" vira um item (serviço + descrição). Mostra a prévia para conferir antes de gravar.
+function importarEscopoWord(os, linhasAtuais, depois) {
+  const arquivo = h('input', { type: 'file', accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  const previa = h('div');
+  const fechar = abrirJanela('Importar escopo do Word da proposta', h('div', {},
+    h('p', { class: 'ajuda' }, 'Escolha o arquivo Word (.docx) da proposta. O sistema lê a seção "Escopo técnico": cada serviço vira um item e os tópicos abaixo dele viram a descrição. Confira antes de gravar. O PDF não serve, só o Word.'),
+    h('label', { class: 'campo' }, h('span', {}, 'Arquivo da proposta (.docx)'), arquivo), previa), { extraLargo: true });
+
+  arquivo.addEventListener('change', async () => {
+    const f = arquivo.files[0];
+    if (!f) return;
+    limpar(previa, h('p', { class: 'ajuda' }, 'Lendo o arquivo...'));
+    let r;
+    try { r = await escopoDoDocx(new Uint8Array(await f.arrayBuffer())); }
+    catch (e) { console.error(e); limpar(previa, h('div', { class: 'alerta erro' }, e.message || 'Não consegui ler este arquivo.')); return; }
+    if (!r.itens.length) { limpar(previa, h('div', { class: 'alerta erro' }, r.aviso)); return; }
+    montarPrevia(f.name, r.itens);
+  });
+
+  function montarPrevia(nomeArquivo, itens) {
+    const catalogo = new Map((st.listas.servico || []).map((s) => [chaveServico(s.descricao), s]));
+    const idLista = 'dl-servicos-' + Math.random().toString(36).slice(2, 7);
+    const numeroProposta = String(os.proposta || '').replace(/\D/g, '');
+    const outraProposta = numeroProposta && !nomeArquivo.replace(/\D/g, ' ').split(' ').includes(numeroProposta);
+    const situacao = (titulo) => {
+      if (catalogo.has(chaveServico(titulo))) return ['já está no catálogo de serviços', 'verde'];
+      return eGestor() ? ['serviço novo: será incluído no catálogo', 'laranja'] : ['não está no catálogo: o nome vai no início da descrição', 'laranja'];
+    };
+    const linhas = itens.map((it) => {
+      const usar = h('input', { type: 'checkbox', checked: true });
+      const titulo = h('input', { type: 'text', value: it.titulo, list: idLista, required: true });
+      const descricao = h('textarea', { rows: Math.min(10, Math.max(3, it.descricao.split('\n').length + 1)) }, it.descricao);
+      const marca = h('small');
+      const atualizar = () => { const [t, c] = situacao(titulo.value); marca.textContent = t; marca.className = 'etq ' + c; };
+      titulo.addEventListener('input', atualizar); atualizar();
+      const bloco = h('div', { class: 'item-importar' },
+        h('label', { class: 'marcar' }, usar, ' Importar este item'),
+        h('label', { class: 'campo' }, h('span', {}, 'Serviço'), titulo, marca),
+        h('label', { class: 'campo' }, h('span', {}, 'Descrição'), descricao));
+      usar.addEventListener('change', () => bloco.classList.toggle('desligado', !usar.checked));
+      return { usar, titulo, descricao, bloco };
+    });
+    const modo = linhasAtuais.length ? h('select', {},
+      h('option', { value: 'acrescentar' }, `Acrescentar depois dos ${linhasAtuais.length} itens atuais`),
+      h('option', { value: 'substituir' }, `Substituir os ${linhasAtuais.length} itens atuais`)) : null;
+    const gravar = botao('Gravar escopo', async () => {
+      const escolhidos = linhas.filter((l) => l.usar.checked && l.titulo.value.trim());
+      if (!escolhidos.length) { aviso('Marque pelo menos um item.', 'erro'); return; }
+      const substituir = modo?.value === 'substituir';
+      if (substituir && !(await confirmar(`Apagar os ${linhasAtuais.length} itens atuais do escopo e gravar os ${escolhidos.length} do arquivo?`))) return;
+      gravar.disabled = true;
+      try {
+        const registros = [];
+        let ordem = substituir ? 0 : Math.max(0, ...linhasAtuais.map((l) => l.ordem || 0));
+        for (const l of escolhidos) {
+          const nome = l.titulo.value.trim().replace(/\s+/g, ' ');
+          let servico = catalogo.get(chaveServico(nome));
+          if (!servico && eGestor()) {
+            servico = await q(sb.from('servico').insert({ descricao: nome }).select('*').single());
+            catalogo.set(chaveServico(nome), servico);
+            st.listas.servico = [...(st.listas.servico || []), servico].sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
+          }
+          const texto = l.descricao.value.trim();
+          registros.push({ os_id: os.id, servico_id: servico?.id ?? null, ordem: ++ordem,
+            descricao: servico ? (texto || null) : [nome.toLocaleUpperCase('pt-BR'), texto].filter(Boolean).join('\n') });
+        }
+        if (substituir) await q(sb.from('os_escopo').delete().eq('os_id', os.id));
+        await q(sb.from('os_escopo').insert(registros));
+        aviso(`Escopo importado: ${registros.length} ${registros.length === 1 ? 'item' : 'itens'}.`);
+        fechar(); depois();
+      } finally { gravar.disabled = false; }
+    }, 'primario');
+    limpar(previa,
+      outraProposta ? h('div', { class: 'alerta laranja' }, `Atenção: esta OS é da proposta ${os.proposta}, e o nome do arquivo não tem esse número. Confira se é o arquivo certo.`) : null,
+      h('p', { class: 'ajuda' }, `${itens.length} ${itens.length === 1 ? 'item encontrado' : 'itens encontrados'} em "${nomeArquivo}". Você pode mudar o nome do serviço (a lista sugere os do catálogo), editar a descrição ou desmarcar o que não entra.`),
+      h('datalist', { id: idLista }, (st.listas.servico || []).filter((s) => s.ativo !== false).map((s) => h('option', { value: s.descricao }))),
+      linhas.map((l) => l.bloco),
+      h('div', { class: 'acoes' }, modo ? h('label', { class: 'campo esquerda' }, modo) : null, gravar));
+  }
+}
+
 async function abaEscopo(el, { os, podeEditar }) {
   const linhas = await q(sb.from('os_escopo').select('*, servico(descricao,area)').eq('os_id', os.id).order('ordem').order('id'));
   const editar = (r) => editarRegistro({ titulo: 'item do escopo', tabela: 'os_escopo', registro: r, extras: { os_id: os.id },
@@ -284,7 +367,8 @@ async function abaEscopo(el, { os, podeEditar }) {
       { k: 'descricao', rotulo: 'Descrição', tipo: 'area', linhas: 8 },
     ], depois: () => abaEscopo(el, { os, podeEditar }) });
   limpar(el, secao('Escopo técnico',
-    podeEditar ? botao('Incluir item', () => editar(null), 'primario') : null,
+    podeEditar ? h('div', { class: 'acoes-topo' }, botao('Incluir item', () => editar(null), 'primario'),
+      botao('Importar do Word da proposta', () => importarEscopoWord(os, linhas, () => abaEscopo(el, { os, podeEditar })))) : null,
     linhas.length ? h('ol', { class: 'escopo' }, linhas.map((l) => h('li', { onclick: podeEditar ? () => editar(l) : null, class: podeEditar ? 'clicavel' : '' },
       h('strong', {}, l.servico?.descricao || 'Serviço'), l.servico?.area ? h('small', {}, ' · ' + l.servico.area) : '',
       l.descricao ? h('p', { class: 'pre' }, l.descricao) : null))) : h('p', { class: 'vazio' }, 'Nenhum item de escopo cadastrado.')));
