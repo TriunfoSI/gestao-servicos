@@ -292,6 +292,14 @@ export async function paginaPropostas(el) {
   window.dispatchEvent(new Event('propostas-alteradas'));
   const todas = await q(sb.from('v_proposta').select('id,numero,ano,sequencial,titulo,situacao,data_solicitacao,prazo_envio,situacao_prazo,data_envio,validade_ate,situacao_validade,motivo_perda,ultimo_contato,valor,categoria,subcategoria,contratante_nome,contratante_cpf_cnpj,local_denominacao,local_municipio,responsavel_iniciais,palavras_chave,os_numero')
     .order('ano', { ascending: false }).order('sequencial', { ascending: false }));
+  // revisão mais recente de cada proposta (maior número; lido em páginas de 1000)
+  const ultimaRev = {};
+  for (let i = 0; ; i += 1000) {
+    const rs = await q(sb.from('proposta_revisao').select('proposta_id,numero').order('id').range(i, i + 999));
+    rs.forEach((r) => { if (ultimaRev[r.proposta_id] == null || r.numero > ultimaRev[r.proposta_id]) ultimaRev[r.proposta_id] = r.numero; });
+    if (rs.length < 1000) break;
+  }
+  todas.forEach((p) => { p.revisao = ultimaRev[p.id]; });
   const anoAtual = new Date().getFullYear();
   const anos = [...new Set(todas.map((p) => p.ano).filter(Boolean))].sort((a, b) => b - a);
   const filtroSit = h('select', {}, h('option', { value: '' }, 'Todas as situações'), h('option', { value: 'a_enviar' }, 'A enviar (Solicitada até Em revisão)'),
@@ -319,6 +327,7 @@ export async function paginaPropostas(el) {
     limpar(area, h('p', { class: 'contagem' }, `${ls.length} proposta(s)`),
       tabela([
         { k: 'numero', rotulo: 'Nº', ord: (p) => `${p.ano}-${String(p.sequencial).padStart(4, '0')}` },
+        { k: 'revisao', rotulo: 'Rev.', f: (p) => p.revisao != null ? rev(p.revisao) : '—', ord: (p) => p.revisao ?? -1 },
         { k: 'data_solicitacao', rotulo: 'Solicitação', f: (p) => fmtData(p.data_solicitacao) },
         { k: 'titulo', rotulo: 'Título', classe: 'texto', f: (p) => [p.titulo, p.categoria ? h('small', { class: 'bloco' }, [p.categoria, p.subcategoria].filter(Boolean).join(' › ')) : null] },
         { k: 'contratante_nome', rotulo: 'Contratante', classe: 'texto' },
