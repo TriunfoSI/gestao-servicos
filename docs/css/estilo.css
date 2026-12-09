@@ -413,3 +413,9 @@ tr.contexto td .etq { opacity: .7; }
 tr.alerta-vencida > td:first-child, tr.alerta-hoje > td:first-child { box-shadow: inset 4px 0 0 var(--vermelho); }
 tr.alerta-amanha > td:first-child { box-shadow: inset 4px 0 0 var(--laranja); }
 tr.alerta-3dias > td:first-child { box-shadow: inset 4px 0 0 #d9a400; }
+
+/* importar escopo do Word */
+.item-importar { border: 1px solid var(--linha); border-radius: 8px; padding: .75rem; margin-bottom: .75rem; display: grid; gap: .5rem; }
+.item-importar.desligado { opacity: .5; }
+.item-importar .etq { align-self: flex-start; }
+.item-importar textarea { font-family: inherit; }
