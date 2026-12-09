@@ -11,7 +11,7 @@
 // que preenche as OS antigas.
 
 // ------------------------------------------------------------------ zip (.docx é um zip)
-async function lerArquivoDoZip(bytes, nome) {
+export async function lerArquivoDoZip(bytes, nome) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let fim = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
@@ -43,10 +43,10 @@ async function lerArquivoDoZip(bytes, nome) {
 
 // ------------------------------------------------------------------ parágrafos
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-const desentidade = (s) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) =>
+export const desentidade = (s) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) =>
   e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENT[e] ?? m));
 
-function paragrafos(xml) {
+export function paragrafos(xml) {
   const textoDe = (x) => [...x.matchAll(/<w:t(?: [^>]*)?>([\s\S]*?)<\/w:t>/g)].map((m) => m[1]).join('').replace(/\s+/g, ' ').trim();
   const corpo = xml.replace(/<w:del\b[\s\S]*?<\/w:del>/g, '') // texto apagado com "controlar alterações"
     // cada linha de tabela vira um parágrafo só: "célula – célula"
@@ -66,13 +66,13 @@ function paragrafos(xml) {
   }).filter((x) => x.texto);
 }
 
-const semAcento = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export const semAcento = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 export const chaveServico = (s) => semAcento(s).replace(/[^a-z0-9]+/g, ' ').trim();
 const limparTitulo = (s) => s.replace(/\s*[:;.\-–]+\s*$/, '').trim();
 
 // títulos em CAIXA ALTA viram "Primeira letra maiúscula", mantendo as siglas
 const SIGLAS = new Set('ADA APP AP ART ARTESP AUMPF CAR CETESB CNL CONDEPHAAT DAEE DRONE EIA EIV EVA GRAPROHAB IBAMA IC IT LI LO LP MP PGRCC PGRS PRAD PT REURB RIMA RIT RT SARE SICAR SIGAM SP TAC UD ZEE'.split(' '));
-function ajustarCaixa(t) {
+export function ajustarCaixa(t) {
   if (/[a-zà-ú]/.test(t)) return t;
   const min = t.toLocaleLowerCase('pt-BR');
   let parenteses = false; // o que vem entre parênteses em caixa alta costuma ser sigla: (SCAO)

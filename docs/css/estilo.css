@@ -424,3 +424,10 @@ tr.alerta-3dias > td:first-child { box-shadow: inset 4px 0 0 #d9a400; }
 .item-importar textarea { font-family: inherit; }
 .palavras-chave { display: flex; flex-wrap: wrap; gap: .3rem; }
 .palavras-chave .etq { text-decoration: none; margin-right: 0; }
+/* Nova proposta pelo Word */
+.alerta.importar-word { display: block; line-height: 1.5; }
+.alerta.importar-word .btn { margin-top: .4rem; }
+.campo.info:has(.resumo-importacao) { background: var(--azul-f); color: var(--texto); }
+.resumo-importacao p { margin: 0 0 .3rem; }
+.resumo-importacao ul { margin: 0; padding-left: 1.2rem; }
+.resumo-importacao li { margin: .15rem 0; }
