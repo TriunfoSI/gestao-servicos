@@ -95,6 +95,9 @@ a.cartao:hover { border-color: #b9c4bf; }
 .tabela th { text-align: left; font-size: .78rem; text-transform: uppercase; letter-spacing: .02em; color: var(--suave); padding: .5rem .6rem; border-bottom: 2px solid var(--linha); white-space: nowrap; }
 .tabela td { padding: .55rem .6rem; border-bottom: 1px solid var(--linha); vertical-align: top; }
 .tabela td.texto { min-width: 220px; }
+/* lista de OS: título mais estreito para a categoria/subcategoria caber melhor */
+.tabela td.titulo-os { min-width: 150px; width: 28%; }
+.tabela td.col-categoria { min-width: 15rem; }
 .tabela .num { text-align: right; white-space: nowrap; }
 .tabela th.ordenavel { cursor: pointer; user-select: none; }
 .tabela th.ordenavel:hover { color: var(--marca); }
@@ -191,7 +194,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); out
   .tabela tr { display: block; border-bottom: 1px solid var(--linha); padding: .4rem 0; }
   .tabela td { display: flex; gap: .6rem; border: 0; padding: .2rem .3rem; }
   .tabela td::before { content: attr(data-rotulo); color: var(--suave); font-size: .78rem; min-width: 90px; flex-shrink: 0; }
-  .tabela td.texto { min-width: 0; }
+  .tabela td.texto, .tabela td.col-categoria { min-width: 0; width: auto; }
   .tabela .num { text-align: left; }
 }
 /* impressão (Ctrl+P / botão Imprimir): layout padrão da Triunfo, o mesmo da medição
