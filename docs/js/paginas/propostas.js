@@ -298,6 +298,20 @@ export async function paginaPropostas(el) {
     h('option', { value: 'vencendo' }, 'Validade vencendo (7 dias)'), SIT_PROPOSTA.map((t) => h('option', { value: t }, t)));
   const filtroAno = h('select', {}, h('option', { value: '' }, 'Todos os anos'), anos.map((a) => h('option', { value: a, selected: a === anoAtual }, a)));
   const busca = h('input', { type: 'search', placeholder: 'Buscar por nº, título, contratante, CPF/CNPJ, local ou palavra-chave' });
+  // categoria / subcategoria (a lista de propostas traz o nome; o filtro compara pelo nome)
+  const filtroCat = h('select', {}, h('option', { value: '' }, 'Todas as categorias'), opcoesLista('os_categoria', 'descricao', false).map(([v, t]) => h('option', { value: v }, t)));
+  const filtroSub = h('select', {}, h('option', { value: '' }, 'Todas as subcategorias'));
+  const nomeOpcao = (sel) => (sel.value ? sel.options[sel.selectedIndex].text : '');
+  filtroCat.addEventListener('change', () => {
+    limpar(filtroSub, h('option', { value: '' }, 'Todas as subcategorias'),
+      (st.listas.os_subcategoria || []).filter((x) => String(x.categoria_id) === filtroCat.value).map((x) => h('option', { value: x.id }, x.descricao)));
+    mostrar();
+  });
+  filtroSub.addEventListener('change', () => mostrar());
+  const resumoValores = h('div');
+  // proposta sem categoria (ex.: importadas da planilha) usa a categoria da OS que ela gerou
+  const catOS = new Map((await q(sb.from('v_os').select('numero,categoria,subcategoria'))).map((o) => [o.numero, o]));
+  const catDe = (p) => (p.categoria ? p : catOS.get(p.os_numero) || {});
   const area = h('div');
   const doAno = todas.filter((p) => p.ano === anoAtual);
   const aEnviar = todas.filter((p) => A_ENVIAR.includes(p.situacao));
@@ -312,7 +326,15 @@ export async function paginaPropostas(el) {
     const ls = todas.filter((p) => (!filtroAno.value || String(p.ano) === filtroAno.value) &&
       (!filtroSit.value || (filtroSit.value === 'a_enviar' ? A_ENVIAR.includes(p.situacao)
         : filtroSit.value === 'vencendo' ? p.situacao_validade === 'Vence em breve' : p.situacao === filtroSit.value)) &&
+      (!filtroCat.value || catDe(p).categoria === nomeOpcao(filtroCat)) && (!filtroSub.value || catDe(p).subcategoria === nomeOpcao(filtroSub)) &&
       (!b || semAcento([p.numero, p.titulo, p.contratante_nome, p.contratante_cpf_cnpj, p.local_denominacao, p.local_municipio, p.palavras_chave].join(' ')).includes(b)));
+
+    // com categoria escolhida: resumo dos valores praticados (para comparar propostas da mesma área)
+    const vals = filtroCat.value ? ls.map((p) => p.valor).filter((v) => v != null).map(Number) : [];
+    limpar(resumoValores, vals.length ? h('div', { class: 'cartoes' },
+      cartao('Propostas com valor', String(vals.length), [nomeOpcao(filtroCat), nomeOpcao(filtroSub)].filter(Boolean).join(' › '), 'azul'),
+      cartao('Valor médio', fmtReais(vals.reduce((a, v) => a + v, 0) / vals.length), null, 'amarelo'),
+      cartao('Menor valor', fmtReais(Math.min(...vals))), cartao('Maior valor', fmtReais(Math.max(...vals)))) : null);
     const f = funilDoAno(todas.filter((p) => !filtroAno.value || String(p.ano) === filtroAno.value));
     limpar(funilTitulo, `Funil de propostas · ${filtroAno.value || 'todos os anos'}`, h('small', { class: 'txt-cinza' }, ` · taxa de aprovação ${f.taxa == null ? '—' : f.taxa + '%'} · clique para ${funil.open ? 'fechar' : 'ver'}`));
     limpar(funilCorpo, f.conteudo);
@@ -343,7 +365,7 @@ export async function paginaPropostas(el) {
       Object.assign(cartao('Validade vencendo', vencendo.length, 'enviadas, vencem nos próximos 7 dias', vencendo.length ? 'laranja' : 'verde'), { onclick: filtrarPor('vencendo'), className: 'cartao clicavel ' + (vencendo.length ? 'laranja' : 'verde') }),
       Object.assign(cartao(`Aprovadas em ${anoAtual}`, aprovadasAno.length, fmtReais(aprovadasAno.reduce((s, p) => s + Number(p.valor || 0), 0)) + ' em propostas aprovadas', 'verde'), { onclick: filtrarPor('Aprovada'), className: 'cartao clicavel verde' })),
     funil,
-    secao('Propostas', h('div', { class: 'filtros' }, busca, filtroSit, filtroAno), area));
+    secao('Propostas', h('div', { class: 'filtros' }, busca, filtroSit, filtroAno, filtroCat, filtroSub), resumoValores, area));
   mostrar();
 }
 
