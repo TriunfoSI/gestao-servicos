@@ -299,7 +299,9 @@ export async function paginaPropostas(el) {
     rs.forEach((r) => { if (ultimaRev[r.proposta_id] == null || r.numero > ultimaRev[r.proposta_id]) ultimaRev[r.proposta_id] = r.numero; });
     if (rs.length < 1000) break;
   }
-  todas.forEach((p) => { p.revisao = ultimaRev[p.id]; });
+  // regra: a primeira versão enviada ao cliente é sempre REV00; sem revisão cadastrada, proposta já enviada conta como REV00
+  const JA_ENVIADA = ['Em revisão', 'Enviada', 'Aprovada', 'Não aprovada'];
+  todas.forEach((p) => { p.revisao = ultimaRev[p.id] ?? (p.data_envio || JA_ENVIADA.includes(p.situacao) ? 0 : null); });
   const anoAtual = new Date().getFullYear();
   const anos = [...new Set(todas.map((p) => p.ano).filter(Boolean))].sort((a, b) => b - a);
   const filtroSit = h('select', {}, h('option', { value: '' }, 'Todas as situações'), h('option', { value: 'a_enviar' }, 'A enviar (Solicitada até Em revisão)'),
