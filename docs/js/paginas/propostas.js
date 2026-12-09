@@ -5,6 +5,7 @@ import { sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, fmtDataHora, fm
 
 const BALDE = 'solicitacoes-proposta';
 export const SIT_PROPOSTA = ['Solicitada', 'Em elaboração', 'Valoração', 'Em revisão', 'Enviada', 'Aprovada', 'Não aprovada', 'Cancelada'];
+const JA_ENVIADA = ['Em revisão', 'Enviada', 'Aprovada', 'Não aprovada'];   // sem revisão cadastrada, já conta como REV00
 const A_ENVIAR = ['Solicitada', 'Em elaboração', 'Valoração', 'Em revisão'];
 const SIT_REVISAO = ['Em elaboração', 'Enviada', 'Aprovada', 'Solicitação de revisão', 'Não aprovada'];
 const MOTIVOS = ['Proposta Inicial', 'Alteração do valor', 'Alteração do escopo técnico', 'Alteração do dados contratante',
@@ -119,7 +120,9 @@ export function editarProposta(registro, depois) {
 function editarRevisao(p, registro, depois) {
   let fechar;
   const nova = !registro?.id;
-  const proximo = nova ? (p._revisoes.length ? Math.max(...p._revisoes.map((r) => r.numero)) + 1 : 0) : registro.numero;
+  // regra: o primeiro envio ao cliente é a REV00; se a proposta já foi enviada sem revisão cadastrada, a primeira nova é REV01
+  const jaEnviada = !!p.data_envio || JA_ENVIADA.includes(p.situacao);
+  const proximo = nova ? (p._revisoes.length ? Math.max(...p._revisoes.map((r) => r.numero)) + 1 : (jaEnviada ? 1 : 0)) : registro.numero;
   const form = formulario([
     { tipo: 'info', rotulo: `Revisão ${rev(proximo)}. A situação da revisão mais recente atualiza a proposta (Enviada, Aprovada, Não aprovada ou Em revisão).` },
     { k: 'motivo', rotulo: 'Motivo da revisão', tipo: 'opcoes', opcoes: MOTIVOS, numerico: false, padrao: proximo === 0 ? 'Proposta Inicial' : null, largura: 2 },
@@ -238,7 +241,7 @@ export async function paginaProposta(el, id) {
         h('div', {}, h('small', {}, 'Valor'), h('strong', { class: 'valor-proposta' }, p.valor != null ? fmtReais(p.valor) : '—')),
         p.situacao === 'Enviada' && p.validade_ate ? h('div', {}, h('small', {}, 'Validade'), validade(p))
           : h('div', {}, h('small', {}, 'Prazo de envio'), prazoEnvio(p) || '—'),
-        h('div', {}, h('small', {}, 'Revisão atual'), revisoes.length ? rev(revisoes[revisoes.length - 1].numero) : '—'))),
+        h('div', {}, h('small', {}, 'Revisão atual'), revisoes.length ? rev(revisoes[revisoes.length - 1].numero) : (p.data_envio || JA_ENVIADA.includes(p.situacao) ? rev(0) : '—')))),
     h('div', { class: 'acoes-topo', style: 'margin:.75rem 0' },
       botao('Alterar dados', () => editarProposta({ ...p }, recarregar), 'primario'),
       botao('Nova revisão', () => editarRevisao(p, null, recarregar)),
@@ -300,7 +303,6 @@ export async function paginaPropostas(el) {
     if (rs.length < 1000) break;
   }
   // regra: a primeira versão enviada ao cliente é sempre REV00; sem revisão cadastrada, proposta já enviada conta como REV00
-  const JA_ENVIADA = ['Em revisão', 'Enviada', 'Aprovada', 'Não aprovada'];
   todas.forEach((p) => { p.revisao = ultimaRev[p.id] ?? (p.data_envio || JA_ENVIADA.includes(p.situacao) ? 0 : null); });
   const anoAtual = new Date().getFullYear();
   const anos = [...new Set(todas.map((p) => p.ano).filter(Boolean))].sort((a, b) => b - a);
