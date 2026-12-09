@@ -10,6 +10,7 @@ import { editarTarefa, abrirTarefa, etiquetaTarefa, textoTarefa, pedirApoio, arv
 import { abaFinanceiro } from './financeiro.js';
 import { dadosOsDaProposta } from './propostas.js';
 import { escopoDoDocx, chaveServico } from '../escopo-word.js';
+import { sugerirPalavras, listaPalavras, textoPalavras, unir, chavePalavra } from '../palavras-chave.js';
 
 export const SIT_TECNICA = ['Não iniciado', 'Em andamento', 'Paralisado', 'Finalizado', 'Cancelado'];
 export const SIT_COMERCIAL = ['Em aberto', 'Paralisado', 'Encerrado', 'Cancelado'];
@@ -17,9 +18,13 @@ const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO R
 
 // ================================================================== lista
 export async function paginaListaOS(el) {
-  const todas = await q(sb.from('v_os').select('id,numero,titulo,cliente_curto,cliente_nome,local,municipio,responsavel_id,responsavel_iniciais,sit_tecnica,sit_comercial,sit_contrato,sit_tecnica_detalhe,data_aceite,revisar_migracao,categoria_id,subcategoria_id,categoria,subcategoria').order('id', { ascending: false }));
+  const todas = await q(sb.from('v_os').select('id,numero,titulo,cliente_curto,cliente_nome,local,municipio,responsavel_id,responsavel_iniciais,sit_tecnica,sit_comercial,sit_contrato,sit_tecnica_detalhe,data_aceite,revisar_migracao,categoria_id,subcategoria_id,categoria,subcategoria,palavras_chave').order('id', { ascending: false }));
   const params = new URLSearchParams((location.hash.split('?')[1]) || '');
-  const busca = h('input', { type: 'search', placeholder: 'Buscar por nº, título, cliente ou local' });
+  const busca = h('input', { type: 'search', placeholder: 'Buscar por nº, título, cliente, local ou palavra-chave' });
+  // filtro por palavra-chave: todas as palavras das OS, sem repetir, em ordem alfabética
+  const todasPalavras = unir(...todas.map((o) => listaPalavras(o.palavras_chave))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const palavra = h('select', {}, h('option', { value: '' }, 'Todas as palavras-chave'), todasPalavras.map((p) => h('option', { value: chavePalavra(p) }, p)));
+
   const contrato = h('select', {}, ['Ativo', 'Paralisado', 'Encerrado', 'Cancelado', 'Todos'].map((s) => h('option', {}, s)));
   const resp = h('select', {}, h('option', { value: '' }, 'Todos os responsáveis'), opcoesEquipe().map(([v, t]) => h('option', { value: v }, t)));
   const revisar = h('input', { type: 'checkbox', checked: params.has('revisar') });
@@ -30,6 +35,8 @@ export async function paginaListaOS(el) {
       (st.listas.os_subcategoria || []).filter((x) => String(x.categoria_id) === cat.value).map((x) => h('option', { value: x.id }, x.descricao)));
   });
   if (params.has('revisar')) contrato.value = 'Todos';
+  // vindo de uma etiqueta de palavra-chave: mostra todas as OS com ela, de qualquer situação
+  if (params.get('palavra')) { palavra.value = chavePalavra(params.get('palavra')); contrato.value = 'Todos'; }
   if (perfil() === 'tecnico') resp.value = st.eu.id;
   const area = h('div');
 
@@ -41,7 +48,8 @@ export async function paginaListaOS(el) {
       (!revisar.checked || o.revisar_migracao) &&
       (!cat.value || String(o.categoria_id) === cat.value) &&
       (!subcat.value || String(o.subcategoria_id) === subcat.value) &&
-      (!b || [o.numero, o.titulo, o.cliente_curto, o.cliente_nome, o.local, o.municipio, o.categoria, o.subcategoria].some((x) => x && x.toLowerCase().includes(b))));
+      (!palavra.value || listaPalavras(o.palavras_chave).some((p) => chavePalavra(p) === palavra.value)) &&
+      (!b || [o.numero, o.titulo, o.cliente_curto, o.cliente_nome, o.local, o.municipio, o.categoria, o.subcategoria, o.palavras_chave].some((x) => x && x.toLowerCase().includes(b))));
     limpar(area, h('p', { class: 'contagem' }, `${linhas.length} OS`), tabela([
       { rotulo: 'Nº', k: 'numero', ord: (o) => chaveOS(o.numero) },
       { rotulo: 'Cliente', k: 'cliente_curto' },
@@ -53,12 +61,12 @@ export async function paginaListaOS(el) {
       { rotulo: 'Contrato', f: (o) => etiqueta(o.sit_contrato) },
     ], linhas, { aoClicar: (o) => { location.hash = `#/os/${o.id}`; } }));
   }
-  [busca, contrato, resp, revisar, cat, subcat].forEach((c) => c.addEventListener('input', filtrar));
+  [busca, contrato, resp, revisar, cat, subcat, palavra].forEach((c) => c.addEventListener('input', filtrar));
   cat.addEventListener('change', filtrar);
 
   limpar(el,
     h('div', { class: 'titulo-pagina' }, h('h1', {}, 'Ordens de serviço'), eGestor() ? botao('Nova OS', () => novaOS(), 'primario') : null),
-    h('div', { class: 'filtros' }, busca, h('label', {}, 'Contrato ', contrato), resp, cat, subcat,
+    h('div', { class: 'filtros' }, busca, h('label', {}, 'Contrato ', contrato), resp, cat, subcat, palavra,
       eGestor() ? h('label', { class: 'marcar' }, revisar, ' Só as que precisam de revisão') : null),
     area);
   filtrar();
@@ -266,6 +274,7 @@ async function abaDados(el, { os, podeEditar, recarregar }) {
       item('Término', fmtData(os.data_termino)), item('Prazo contratual', os.prazo_contratual),
       item('Local', os.local), item('Endereço do local', os.local_endereco),
       item('Município/UF', [os.municipio, os.uf].filter(Boolean).join(' / ')), item('Código do cliente', os.codigo_cliente),
+      item('Palavras-chave', listaPalavras(os.palavras_chave).length ? chipsPalavras(os.palavras_chave) : null),
       item('Detalhe da situação técnica', os.sit_tecnica_detalhe),
       item('Situação atualizada em', fmtData(os.situacao_atualizada_em)),
       item('Pasta no Dropbox', os.dropbox_url ? h('a', { href: os.dropbox_url, target: '_blank', rel: 'noopener' }, 'Abrir pasta') : null),
@@ -310,14 +319,24 @@ function importarEscopoWord(os, linhasAtuais, depois) {
       const titulo = h('input', { type: 'text', value: it.titulo, list: idLista, required: true });
       const descricao = h('textarea', { rows: Math.min(10, Math.max(3, it.descricao.split('\n').length + 1)) }, it.descricao);
       const marca = h('small');
-      const atualizar = () => { const [t, c] = situacao(titulo.value); marca.textContent = t; marca.className = 'etq ' + c; };
+      // palavras-chave: as do catálogo; se o serviço é novo (ou está sem), o sistema sugere pelo nome
+      const palavras = h('textarea', { rows: 2, placeholder: 'Uma por linha. Em branco = não entra nas palavras-chave da OS.' });
+      let sugerido = null;
+      const sugerir = () => {
+        if (sugerido !== null && palavras.value !== sugerido) return; // a pessoa já mexeu: não troca mais
+        const doCatalogo = listaPalavras(catalogo.get(chaveServico(titulo.value))?.palavras_chave);
+        sugerido = textoPalavras(doCatalogo.length ? doCatalogo : sugerirPalavras(titulo.value));
+        palavras.value = sugerido;
+      };
+      const atualizar = () => { const [t, c] = situacao(titulo.value); marca.textContent = t; marca.className = 'etq ' + c; sugerir(); };
       titulo.addEventListener('input', atualizar); atualizar();
       const bloco = h('div', { class: 'item-importar' },
         h('label', { class: 'marcar' }, usar, ' Importar este item'),
         h('label', { class: 'campo' }, h('span', {}, 'Serviço'), titulo, marca),
+        h('label', { class: 'campo' }, h('span', {}, 'Palavras-chave (vão para a OS)'), palavras),
         h('label', { class: 'campo' }, h('span', {}, 'Descrição'), descricao));
       usar.addEventListener('change', () => bloco.classList.toggle('desligado', !usar.checked));
-      return { usar, titulo, descricao, bloco };
+      return { usar, titulo, descricao, palavras, bloco };
     });
     const modo = linhasAtuais.length ? h('select', {},
       h('option', { value: 'acrescentar' }, `Acrescentar depois dos ${linhasAtuais.length} itens atuais`),
@@ -329,15 +348,21 @@ function importarEscopoWord(os, linhasAtuais, depois) {
       if (substituir && !(await confirmar(`Apagar os ${linhasAtuais.length} itens atuais do escopo e gravar os ${escolhidos.length} do arquivo?`))) return;
       gravar.disabled = true;
       try {
-        const registros = [];
+        const registros = [], palavrasOS = [];
         let ordem = substituir ? 0 : Math.max(0, ...linhasAtuais.map((l) => l.ordem || 0));
         for (const l of escolhidos) {
           const nome = l.titulo.value.trim().replace(/\s+/g, ' ');
+          const palavras = listaPalavras(l.palavras.value);
+          palavrasOS.push(palavras);
           let servico = catalogo.get(chaveServico(nome));
           if (!servico && eGestor()) {
-            servico = await q(sb.from('servico').insert({ descricao: nome }).select('*').single());
+            servico = await q(sb.from('servico').insert({ descricao: nome, palavras_chave: textoPalavras(palavras) || null }).select('*').single());
             catalogo.set(chaveServico(nome), servico);
             st.listas.servico = [...(st.listas.servico || []), servico].sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
+          } else if (servico && eGestor() && palavras.length && !listaPalavras(servico.palavras_chave).length) {
+            // serviço do catálogo ainda sem palavras-chave: guarda as desta importação
+            await q(sb.from('servico').update({ palavras_chave: textoPalavras(palavras) }).eq('id', servico.id));
+            servico.palavras_chave = textoPalavras(palavras);
           }
           const texto = l.descricao.value.trim();
           registros.push({ os_id: os.id, servico_id: servico?.id ?? null, ordem: ++ordem,
@@ -345,30 +370,79 @@ function importarEscopoWord(os, linhasAtuais, depois) {
         }
         if (substituir) await q(sb.from('os_escopo').delete().eq('os_id', os.id));
         await q(sb.from('os_escopo').insert(registros));
-        aviso(`Escopo importado: ${registros.length} ${registros.length === 1 ? 'item' : 'itens'}.`);
+        const novas = await somarPalavrasNaOS(os.id, palavrasOS.flat());
+        aviso(`Escopo importado: ${registros.length} ${registros.length === 1 ? 'item' : 'itens'}` + (novas ? `, ${novas} palavra(s)-chave nova(s) na OS.` : '.'));
         fechar(); depois();
       } finally { gravar.disabled = false; }
     }, 'primario');
     limpar(previa,
       outraProposta ? h('div', { class: 'alerta laranja' }, `Atenção: esta OS é da proposta ${os.proposta}, e o nome do arquivo não tem esse número. Confira se é o arquivo certo.`) : null,
-      h('p', { class: 'ajuda' }, `${itens.length} ${itens.length === 1 ? 'item encontrado' : 'itens encontrados'} em "${nomeArquivo}". Você pode mudar o nome do serviço (a lista sugere os do catálogo), editar a descrição ou desmarcar o que não entra.`),
+      h('p', { class: 'ajuda' }, `${itens.length} ${itens.length === 1 ? 'item encontrado' : 'itens encontrados'} em "${nomeArquivo}". Você pode mudar o nome do serviço (a lista sugere os do catálogo), as palavras-chave, a descrição ou desmarcar o que não entra. As palavras-chave de cada serviço são somadas às da OS; as de um serviço novo também ficam guardadas no catálogo.`),
       h('datalist', { id: idLista }, (st.listas.servico || []).filter((s) => s.ativo !== false).map((s) => h('option', { value: s.descricao }))),
       linhas.map((l) => l.bloco),
       h('div', { class: 'acoes' }, modo ? h('label', { class: 'campo esquerda' }, modo) : null, gravar));
   }
 }
 
-async function abaEscopo(el, { os, podeEditar }) {
-  const linhas = await q(sb.from('os_escopo').select('*, servico(descricao,area)').eq('os_id', os.id).order('ordem').order('id'));
+// palavras-chave da OS como etiquetas; clicar leva para a lista de OS com a mesma palavra
+function chipsPalavras(txt) {
+  return h('span', { class: 'palavras-chave' }, listaPalavras(txt).map((p) =>
+    h('a', { class: 'etq azul', href: `#/os?palavra=${encodeURIComponent(p)}`, title: 'Ver as OS com esta palavra-chave' }, p)));
+}
+
+// Soma palavras às da OS (sem repetir) e grava. Devolve quantas entraram.
+async function somarPalavrasNaOS(osId, palavras) {
+  if (!palavras.length) return 0;
+  const atual = listaPalavras((await q(sb.from('os').select('palavras_chave').eq('id', osId).single())).palavras_chave);
+  const juntas = unir(atual, palavras);
+  if (juntas.length === atual.length) return 0;
+  await q(sb.from('os').update({ palavras_chave: textoPalavras(juntas) }).eq('id', osId));
+  return juntas.length - atual.length;
+}
+
+function editarPalavrasOS(os, linhas, depois) {
+  let fechar;
+  const doEscopo = unir(...linhas.map((l) => listaPalavras(l.servico?.palavras_chave)));
+  const form = formulario([
+    { k: 'palavras_chave', rotulo: 'Palavras-chave (uma por linha)', tipo: 'area', linhas: 8,
+      ajuda: 'O sistema soma sozinho as palavras-chave dos serviços quando o escopo é gravado ou importado. Aqui você pode acrescentar, tirar ou corrigir.' },
+  ], { palavras_chave: os.palavras_chave || '' }, {
+    aoSalvar: async (d) => {
+      await q(sb.from('os').update({ palavras_chave: textoPalavras(unir(listaPalavras(d.palavras_chave))) || null }).eq('id', os.id));
+      aviso('Palavras-chave salvas.'); fechar(); depois();
+    },
+  });
+  const campo = form.ctrls.palavras_chave;
+  fechar = abrirJanela('Palavras-chave da OS', h('div', {}, form,
+    doEscopo.length ? h('p', { class: 'ajuda' }, 'Dos serviços do escopo: ', doEscopo.join(', '), ' ',
+      h('button', { class: 'btn-link', type: 'button', onclick: () => { campo.value = textoPalavras(unir(listaPalavras(campo.value), doEscopo)); } }, 'somar estas')) : null));
+}
+
+async function abaEscopo(el, { os, podeEditar, recarregar }) {
+  const linhas = await q(sb.from('os_escopo').select('*, servico(descricao,area,palavras_chave)').eq('os_id', os.id).order('ordem').order('id'));
+  let servicoEscolhido = null;
   const editar = (r) => editarRegistro({ titulo: 'item do escopo', tabela: 'os_escopo', registro: r, extras: { os_id: os.id },
     campos: [
       { k: 'servico_id', rotulo: 'Serviço', tipo: 'opcoes', opcoes: () => opcoesLista('servico', (s) => `${s.descricao} (${s.area || '—'})`), obrig: true, largura: 2 },
       { k: 'ordem', rotulo: 'Ordem', tipo: 'numero', padrao: linhas.length + 1 },
       { k: 'descricao', rotulo: 'Descrição', tipo: 'area', linhas: 8 },
-    ], depois: () => abaEscopo(el, { os, podeEditar }) });
-  limpar(el, secao('Escopo técnico',
+    ],
+    antesDeSalvar: (d) => { servicoEscolhido = d.servico_id; return d; },
+    // as palavras-chave do serviço escolhido entram na OS
+    depois: async () => {
+      const s = servicoEscolhido && await q(sb.from('servico').select('palavras_chave').eq('id', servicoEscolhido).single());
+      const novas = s ? await somarPalavrasNaOS(os.id, listaPalavras(s.palavras_chave)) : 0;
+      if (novas) aviso(`${novas} palavra(s)-chave nova(s) na OS.`);
+      recarregar();
+    } });
+  limpar(el,
+    secao('Palavras-chave da OS',
+      podeEditar ? botao('Editar palavras-chave', () => editarPalavrasOS(os, linhas, recarregar)) : null,
+      listaPalavras(os.palavras_chave).length ? chipsPalavras(os.palavras_chave)
+        : h('p', { class: 'vazio' }, 'Nenhuma palavra-chave. Elas vêm sozinhas dos serviços do escopo (Cadastros > Serviços).')),
+    secao('Escopo técnico',
     podeEditar ? h('div', { class: 'acoes-topo' }, botao('Incluir item', () => editar(null), 'primario'),
-      botao('Importar do Word da proposta', () => importarEscopoWord(os, linhas, () => abaEscopo(el, { os, podeEditar })))) : null,
+      botao('Importar do Word da proposta', () => importarEscopoWord(os, linhas, recarregar))) : null,
     linhas.length ? h('ol', { class: 'escopo' }, linhas.map((l) => h('li', { onclick: podeEditar ? () => editar(l) : null, class: podeEditar ? 'clicavel' : '' },
       h('strong', {}, l.servico?.descricao || 'Serviço'), l.servico?.area ? h('small', {}, ' · ' + l.servico.area) : '',
       l.descricao ? h('p', { class: 'pre' }, l.descricao) : null))) : h('p', { class: 'vazio' }, 'Nenhum item de escopo cadastrado.')));

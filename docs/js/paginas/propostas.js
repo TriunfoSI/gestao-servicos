@@ -74,8 +74,6 @@ const camposProposta = () => [
   { k: 'local_link_mapa', rotulo: 'Link do Google Maps', tipo: 'url', largura: 2 },
   { tipo: 'info', rotulo: 'Escopo' },
   { k: 'descricao', rotulo: 'Descrição da solicitação', tipo: 'area', linhas: 3 },
-  { k: 'palavras_chave', rotulo: 'Palavras-chave (uma por linha)', tipo: 'area', linhas: 2 },
-  { k: 'produtos', rotulo: 'Produtos (um por linha)', tipo: 'area', linhas: 2 },
   { k: 'observacao', rotulo: 'Observação interna', tipo: 'area', linhas: 2 },
 ];
 
@@ -274,8 +272,7 @@ export async function paginaProposta(el, id) {
       secao('Local do serviço', dl(linha('Denominação', p.local_denominacao), linha('Endereço', p.local_endereco),
         linha('Município', [p.local_municipio, p.local_uf].filter(Boolean).join(' / ')),
         p.local_link_mapa ? linha('Localização', h('a', { href: p.local_link_mapa, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir no mapa')) : null))),
-    secao('Escopo', dl(linha('Descrição', h('span', { class: 'pre' }, p.descricao || '')), linha('Palavras-chave', h('span', { class: 'pre' }, p.palavras_chave || '')),
-      linha('Produtos', h('span', { class: 'pre' }, p.produtos || '')))),
+    secao('Escopo', dl(linha('Descrição', h('span', { class: 'pre' }, p.descricao || '')))),
     secao('Revisões', botao('+ Nova revisão', () => editarRevisao(p, null, recarregar), 'pequeno'),
       tabela([
         { rotulo: 'Revisão', k: 'numero', f: (r) => rev(r.numero) },
@@ -307,7 +304,7 @@ export async function paginaProposta(el, id) {
 // ================================================================== lista
 export async function paginaPropostas(el) {
   window.dispatchEvent(new Event('propostas-alteradas'));
-  const todas = await q(sb.from('v_proposta').select('id,numero,ano,sequencial,titulo,situacao,data_solicitacao,prazo_envio,situacao_prazo,data_envio,validade_ate,situacao_validade,motivo_perda,ultimo_contato,valor,categoria,subcategoria,contratante_nome,contratante_cpf_cnpj,local_denominacao,local_municipio,responsavel_iniciais,palavras_chave,os_numero')
+  const todas = await q(sb.from('v_proposta').select('id,numero,ano,sequencial,titulo,situacao,data_solicitacao,prazo_envio,situacao_prazo,data_envio,validade_ate,situacao_validade,motivo_perda,ultimo_contato,valor,categoria,subcategoria,contratante_nome,contratante_cpf_cnpj,local_denominacao,local_municipio,responsavel_iniciais,os_numero')
     .order('ano', { ascending: false }).order('sequencial', { ascending: false }));
   // revisão mais recente de cada proposta (maior número; lido em páginas de 1000)
   const ultimaRev = {};
@@ -323,7 +320,7 @@ export async function paginaPropostas(el) {
   const filtroSit = h('select', {}, h('option', { value: '' }, 'Todas as situações'), h('option', { value: 'a_enviar' }, 'A enviar (Solicitada até Em revisão)'),
     h('option', { value: 'vencendo' }, 'Validade vencendo (7 dias)'), SIT_PROPOSTA.map((t) => h('option', { value: t }, t)));
   const filtroAno = h('select', {}, h('option', { value: '' }, 'Todos os anos'), anos.map((a) => h('option', { value: a, selected: a === anoAtual }, a)));
-  const busca = h('input', { type: 'search', placeholder: 'Buscar por nº, título, contratante, CPF/CNPJ, local ou palavra-chave' });
+  const busca = h('input', { type: 'search', placeholder: 'Buscar por nº, título, contratante, CPF/CNPJ ou local' });
   // categoria / subcategoria (a lista de propostas traz o nome; o filtro compara pelo nome)
   const filtroCat = h('select', {}, h('option', { value: '' }, 'Todas as categorias'), opcoesLista('os_categoria', 'descricao', false).map(([v, t]) => h('option', { value: v }, t)));
   const filtroSub = h('select', {}, h('option', { value: '' }, 'Todas as subcategorias'));
@@ -353,7 +350,7 @@ export async function paginaPropostas(el) {
       (!filtroSit.value || (filtroSit.value === 'a_enviar' ? A_ENVIAR.includes(p.situacao)
         : filtroSit.value === 'vencendo' ? p.situacao_validade === 'Vence em breve' : p.situacao === filtroSit.value)) &&
       (!filtroCat.value || catDe(p).categoria === nomeOpcao(filtroCat)) && (!filtroSub.value || catDe(p).subcategoria === nomeOpcao(filtroSub)) &&
-      (!b || semAcento([p.numero, p.titulo, p.contratante_nome, p.contratante_cpf_cnpj, p.local_denominacao, p.local_municipio, p.palavras_chave].join(' ')).includes(b)));
+      (!b || semAcento([p.numero, p.titulo, p.contratante_nome, p.contratante_cpf_cnpj, p.local_denominacao, p.local_municipio].join(' ')).includes(b)));
 
     // com categoria escolhida: resumo dos valores praticados (para comparar propostas da mesma área)
     const vals = filtroCat.value ? ls.map((p) => p.valor).filter((v) => v != null).map(Number) : [];
