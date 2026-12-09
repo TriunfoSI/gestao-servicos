@@ -45,8 +45,8 @@ export async function paginaListaOS(el) {
     limpar(area, h('p', { class: 'contagem' }, `${linhas.length} OS`), tabela([
       { rotulo: 'Nº', k: 'numero', ord: (o) => chaveOS(o.numero) },
       { rotulo: 'Cliente', k: 'cliente_curto' },
-      { rotulo: 'Título', k: 'titulo', f: (o) => [o.titulo, o.revisar_migracao ? h('span', { class: 'etq roxo', title: o.revisar_migracao }, 'revisar') : null], classe: 'texto' },
-      { rotulo: 'Categoria', ord: (o) => [o.categoria, o.subcategoria].join(' '), f: (o) => o.categoria ? [o.categoria, o.subcategoria ? h('small', { class: 'bloco' }, o.subcategoria) : null] : '' },
+      { rotulo: 'Título', k: 'titulo', f: (o) => [o.titulo, o.revisar_migracao ? h('span', { class: 'etq roxo', title: o.revisar_migracao }, 'revisar') : null], classe: 'texto titulo-os' },
+      { rotulo: 'Categoria', classe: 'col-categoria', ord: (o) => [o.categoria, o.subcategoria].join(' '), f: (o) => o.categoria ? [o.categoria, o.subcategoria ? h('small', { class: 'bloco' }, o.subcategoria) : null] : '' },
       { rotulo: 'Resp.', k: 'responsavel_iniciais' },
       { rotulo: 'Técnica', f: (o) => etiqueta(o.sit_tecnica) },
       { rotulo: 'Comercial', f: (o) => etiqueta(o.sit_comercial) },
