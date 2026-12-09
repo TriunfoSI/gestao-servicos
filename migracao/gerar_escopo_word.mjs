@@ -26,7 +26,7 @@ from (select distinct numero from ${tabela}) w
 join os o on o.proposta = w.numero or o.id in (select p.os_id from proposta p where p.numero = w.numero)
 where not exists (select 1 from os_escopo x where x.os_id = o.id)`;
 // O SQL Editor do Supabase pode rodar cada comando separado, então nada de tabela temporária:
-// a conferência é um comando só; o preenchimento usa tabelas de trabalho comuns, apagadas no fim.
+// cada script é um comando só (WITH), sem tabelas de trabalho.
 const conferir = `-- =====================================================================
 -- 09/12/2026 — PASSO 1 de 2: CONFERIR (não altera nada)
 -- Mostra quais OS vão receber o escopo lido dos arquivos Word das propostas
@@ -51,40 +51,41 @@ const preencher = `-- ==========================================================
 -- do escopo técnico e Produtos Técnicos. Serviços que não existem no
 -- catálogo são incluídos nele. OS que já têm escopo não são alteradas.
 -- Rode o passo 1 antes para conferir. Rodar de novo não duplica nada.
--- Cole o arquivo inteiro no SQL Editor e clique em Run.
+-- É um comando só: cole o arquivo inteiro no SQL Editor e clique em Run.
 -- =====================================================================
-drop table if exists zz_escopo_word;
-drop table if exists zz_escopo_alvo;
-create table zz_escopo_word (numero text, ordem int, servico text, descricao text);
-insert into zz_escopo_word values
-${valores};
-
+with escopo_word (numero, ordem, servico, descricao) as (values
+${valores}
+),
 -- OS que recebem: as ligadas à proposta (nº da proposta na OS ou proposta com essa OS) e ainda sem nenhum item de escopo
-create table zz_escopo_alvo as
-${alvoSql('zz_escopo_word')};
-
-insert into servico (descricao)
-select distinct on (${chave('w.servico')}) w.servico
-from zz_escopo_word w join zz_escopo_alvo a on a.proposta = w.numero
-where not exists (select 1 from servico s where ${chave('s.descricao')} = ${chave('w.servico')})
-order by ${chave('w.servico')}, w.servico;
-
-insert into os_escopo (os_id, servico_id, descricao, ordem)
-select a.os_id,
-       (select s.id from servico s where ${chave('s.descricao')} = ${chave('w.servico')} order by s.ativo desc, s.id limit 1),
-       nullif(w.descricao, ''), w.ordem
-from zz_escopo_alvo a join zz_escopo_word w on w.numero = a.proposta
-order by a.os_id, w.ordem;
-
-drop table if exists zz_escopo_word;
-drop table if exists zz_escopo_alvo;
-
--- resultado: itens de escopo das OS ligadas às propostas de 2026 lidas
-select o.numero as os, w.numero as proposta, count(x.id) as itens_no_escopo
-from (values ${[...porNumero.keys()].sort().map((n) => `(${esc(n)})`).join(', ')}) w(numero)
-join os o on o.proposta = w.numero or o.id in (select p.os_id from proposta p where p.numero = w.numero)
-left join os_escopo x on x.os_id = o.id
-group by 1, 2 order by 2;
+escopo_alvo as (
+${alvoSql('escopo_word')}
+),
+-- serviços que ainda não existem no catálogo
+novos as (
+  insert into servico (descricao)
+  select distinct on (${chave('w.servico')}) w.servico
+  from escopo_word w join escopo_alvo a on a.proposta = w.numero
+  where not exists (select 1 from servico s where ${chave('s.descricao')} = ${chave('w.servico')})
+  order by ${chave('w.servico')}, w.servico
+  returning id, descricao
+),
+catalogo as (
+  select id, ${chave('descricao')} as chave, ativo from servico
+  union all
+  select id, ${chave('descricao')}, true from novos
+),
+gravados as (
+  insert into os_escopo (os_id, servico_id, descricao, ordem)
+  select a.os_id,
+         (select c.id from catalogo c where c.chave = ${chave('w.servico')} order by c.ativo desc, c.id limit 1),
+         nullif(w.descricao, ''), w.ordem
+  from escopo_alvo a join escopo_word w on w.numero = a.proposta
+  returning os_id
+)
+-- resultado: quantos itens cada OS recebeu
+select a.os, a.proposta, count(g.os_id) as itens_gravados
+from escopo_alvo a left join gravados g on g.os_id = a.os_id
+group by a.os, a.proposta order by a.proposta;
 `;
 writeFileSync(saida + '/2026-12-09_1_conferir_escopo_word.sql', conferir);
 writeFileSync(saida + '/2026-12-09_2_preencher_escopo_word.sql', preencher);
