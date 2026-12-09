@@ -117,6 +117,15 @@ export function editarProposta(registro, depois) {
   fechar = abrirJanela(nova ? 'Nova proposta' : `Alterar proposta ${registro.numero}`, form, { largo: true });
 }
 
+// exclui a revisão e faz a proposta voltar a seguir a revisão que ficou como mais recente (valor, situação, envio)
+async function excluirRevisao(r, depois) {
+  if (!(await confirmar(`Excluir a revisão ${rev(r.numero)}?`))) return;
+  await q(sb.from('proposta_revisao').delete().eq('id', r.id));
+  const [ultima] = await q(sb.from('proposta_revisao').select('id,observacao').eq('proposta_id', r.proposta_id).order('numero', { ascending: false }).order('id', { ascending: false }).limit(1));
+  if (ultima) await q(sb.from('proposta_revisao').update({ observacao: ultima.observacao }).eq('id', ultima.id));   // o gatilho atualiza a proposta
+  aviso(`Revisão ${rev(r.numero)} excluída.`); depois();
+}
+
 function editarRevisao(p, registro, depois) {
   let fechar;
   const nova = !registro?.id;
@@ -143,10 +152,7 @@ function editarRevisao(p, registro, depois) {
       else await q(sb.from('proposta_revisao').update(d).eq('id', registro.id));
       aviso(nova ? `Revisão ${rev(proximo)} registrada.` : 'Revisão alterada.'); fechar(); depois();
     },
-    aoExcluir: !nova && eGestor() ? async () => {
-      if (!(await confirmar(`Excluir a revisão ${rev(registro.numero)}?`))) return;
-      await q(sb.from('proposta_revisao').delete().eq('id', registro.id)); aviso('Excluída.'); fechar(); depois();
-    } : null,
+    aoExcluir: !nova && eGestor() ? () => excluirRevisao(registro, () => { fechar(); depois(); }) : null,
   });
   fechar = abrirJanela(nova ? 'Nova revisão' : `Alterar revisão ${rev(registro.numero)}`, form, { largo: true });
 }
@@ -279,7 +285,10 @@ export async function paginaProposta(el, id) {
         { rotulo: 'Valor', k: 'valor', f: (r) => r.valor != null ? fmtReais(r.valor) : '', classe: 'num' },
         { rotulo: 'Situação', k: 'situacao', f: (r) => etiqueta(r.situacao) },
         { rotulo: 'Aceite', k: 'data_aceite', f: (r) => fmtData(r.data_aceite) },
-      ], revisoes, { aoClicar: (r) => editarRevisao(p, r, recarregar), vazio: 'Nenhuma revisão registrada. Ao enviar a proposta, registre a REV00.' })),
+        eGestor() ? { rotulo: '', f: (r) => h('button', { class: 'btn pequeno perigo', title: `Excluir a revisão ${rev(r.numero)}`,
+          onclick: (e) => { e.stopPropagation(); excluirRevisao(r, recarregar); } }, 'Excluir') } : null,
+      ].filter(Boolean), revisoes, { aoClicar: (r) => editarRevisao(p, r, recarregar), vazio: 'Nenhuma revisão registrada. Ao enviar a proposta, registre a REV00.' }),
+      revisoes.length ? h('p', { class: 'txt-cinza' }, h('small', {}, 'Clique numa revisão para alterar. Ao excluir, a proposta volta a mostrar o valor e a situação da revisão anterior.')) : null),
     secao('Contatos com o cliente', botao('+ Registrar contato', () => editarContato(p, null, recarregar), 'pequeno'),
       tabela([
         { rotulo: 'Data', k: 'data', f: (c) => fmtData(c.data) },
