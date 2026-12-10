@@ -224,7 +224,6 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
     h('datalist', { id: 'dl-atividades' }, [...new Set((st.listas.atividade_padrao || []).filter((a) => a.ativo !== false).map((a) => a.descricao))].map((d) => h('option', { value: d }))),
     h('div', { class: 'prazo-cronograma' },
       h('strong', {}, 'Gerar no prazo do contrato'),
-      h('small', {}, ' — as atividades do modelo que ainda não estão no cronograma são distribuídas nesse período (início e término sempre em dia útil; sem feriados nacionais, de SP e de Santos).'),
       h('div', { class: 'linha-prazo' },
         h('label', {}, 'Data inicial ', iniPrazo), h('label', {}, 'Prazo ', diasPrazo), h('label', {}, tipoPrazo),
         botao('Distribuir atividades no prazo', distribuir, 'primario'), infoPrazo)),
