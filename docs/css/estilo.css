@@ -431,3 +431,6 @@ tr.alerta-3dias > td:first-child { box-shadow: inset 4px 0 0 #d9a400; }
 .resumo-importacao p { margin: 0 0 .3rem; }
 .resumo-importacao ul { margin: 0; padding-left: 1.2rem; }
 .resumo-importacao li { margin: .15rem 0; }
+.subcat-titulo { font-size: .85rem; font-weight: 600; color: var(--suave); margin: .6rem 0 .2rem; }
+.previa-cronograma { margin: .4rem 0 .8rem; padding: .6rem; background: var(--fundo, #f4f6f5); border-radius: 8px; }
+.previa-cronograma select { max-width: 100%; }

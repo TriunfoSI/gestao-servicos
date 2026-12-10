@@ -89,7 +89,9 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
   const ultimaData = () => linhas.map((l) => l.data_termino).filter(Boolean).sort().pop();
   function novaLinha(dados = {}) {
     const ult = ultimaData();
-    const inicio = proximoDiaUtil(ult ? somarDiasUteis(ult, 1, true) : (os.data_aceite && os.data_aceite > hoje() ? os.data_aceite : hoje()));
+    const ant = linhas[linhas.length - 1];
+    const inicio = dados.junto_anterior && ant?.data_inicio ? ant.data_inicio   // "junto com a anterior" no cadastro
+      : proximoDiaUtil(ult ? somarDiasUteis(ult, 1, true) : (os.data_aceite && os.data_aceite > hoje() ? os.data_aceite : hoje()));
     const dur = dados.duracao_dias || 1;
     linhas.push({ descricao: dados.descricao || '', data_inicio: inicio, data_termino: dur > 1 ? somarDiasUteis(inicio, dur - 1, true) : inicio,
       responsavel_parte: dados.responsavel || 'Triunfo', situacao: 'Não iniciada', atividade_id: dados.id || null });

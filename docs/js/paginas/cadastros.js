@@ -1,6 +1,6 @@
 import { secaoValoresReferencia } from './medicoes.js';
 import { sugerirPalavras, textoPalavras, listaPalavras } from '../palavras-chave.js';
-import { sb, st, h, limpar, q, tabela, editarRegistro, botao, secao, carregarListas, NOME_PERFIL, etiqueta, abrirJanela, aviso } from '../base.js';
+import { sb, st, h, limpar, q, tabela, editarRegistro, botao, secao, carregarListas, NOME_PERFIL, etiqueta, abrirJanela, aviso, fmtData, hoje, somarDiasUteis } from '../base.js';
 
 const LISTAS = [
   ['servico', 'Serviços (catálogo do escopo)', [{ k: 'descricao', rotulo: 'Serviço', obrig: true, largura: 2 }, { k: 'area', rotulo: 'Área' },
@@ -118,7 +118,9 @@ export async function paginaCadastros(el, aba) {
         { k: 'responsavel', rotulo: 'Responsável', tipo: 'opcoes', opcoes: ['Triunfo', 'Cliente'], obrig: true, numerico: false, padrao: 'Triunfo' },
         { k: 'duracao_dias', rotulo: 'Duração (dias úteis)', tipo: 'numero', obrig: true, padrao: 5 },
         { k: 'ordem', rotulo: 'Ordem no cronograma', tipo: 'numero', obrig: true, padrao: categoriaId ? 500 : 50,
-          ajuda: 'Número menor vem antes. Sugestão: Gerais do começo 10–90, da categoria 100–800, Gerais do fim 900–990.' },
+          ajuda: 'Número menor vem antes. Sugestão: Gerais do começo 10–90, da categoria 100–800, Gerais do fim 850–990, depois da entrega acima de 990.' },
+        { k: 'junto_anterior', rotulo: 'Junto com a anterior', tipo: 'marcar', padrao: false,
+          ajuda: 'Marcada, começa no mesmo dia da atividade de cima (ex.: drone junto com a visita de campo).' },
         { k: 'ativo', rotulo: 'Ativa', tipo: 'marcar', padrao: true },
       ] });
     // "Geral" no lugar do traço; subcategoria só da categoria escolhida
@@ -134,23 +136,31 @@ export async function paginaCadastros(el, aba) {
     cat.addEventListener('change', atualizar); atualizar();
     return form;
   };
+  const colunasAtiv = [
+    { rotulo: 'Ordem', k: 'ordem' },
+    { rotulo: 'Atividade', k: 'descricao', classe: 'texto' },
+    { rotulo: 'Resp.', f: (a) => etiqueta(a.responsavel), k: 'responsavel' },
+    { rotulo: 'Duração', f: (a) => [`${a.duracao_dias} dia(s) útil(eis)`, a.junto_anterior ? h('div', { class: 'txt-cinza' }, 'junto com a anterior') : null], ord: (a) => a.duracao_dias },
+    { rotulo: 'Ativa', f: (a) => a.ativo ? 'Sim' : 'Não' },
+  ];
+  const tabelaAtiv = (lista) => tabela(colunasAtiv, lista, { aoClicar: (a) => editarAtiv(a, a.categoria_id) });
   const grupos = [[null, 'Geral (todas as OS)'], ...cats.map((c) => [c.id, c.descricao])];
   const secaoAtividades = h('details', { class: 'secao recolhivel', open: true },
     h('summary', {}, 'Atividades do cronograma ', h('span', { class: 'contador' }, ativs.length)),
     h('p', { class: 'ajuda' }, 'Quando a OS recebe uma categoria, o sistema monta um cronograma preliminar com as atividades Gerais + as da categoria (e da subcategoria), na ordem abaixo e com a duração informada. Depois o técnico confere e valida. Clique numa atividade para alterar.'),
+    previaCronograma(ativs, cats, subs),
     grupos.map(([cid, titulo]) => {
       const lista = ativs.filter((a) => (a.categoria_id ?? null) === cid);
       if (cid && !lista.length && !cats.find((c) => c.id === cid)?.ativo) return null;
+      // dentro da categoria: primeiro "Toda a categoria", depois uma tabela por subcategoria
+      const blocos = !cid ? [[null, null, lista]] : [
+        [null, 'Toda a categoria', lista.filter((a) => !a.subcategoria_id)],
+        ...subs.filter((x) => x.categoria_id === cid).map((x) => [x.id, x.descricao, lista.filter((a) => a.subcategoria_id === x.id)]),
+      ].filter(([, , l]) => l.length);
       return h('div', { class: 'categoria-linha' },
         h('div', { class: 'secao-topo' }, h('strong', {}, titulo), h('button', { class: 'btn pequeno', onclick: () => editarAtiv(null, cid) }, '+ atividade')),
-        lista.length ? tabela([
-          { rotulo: 'Ordem', k: 'ordem' },
-          { rotulo: 'Atividade', k: 'descricao', classe: 'texto' },
-          cid ? { rotulo: 'Subcategoria', f: (a) => nomeSub(a.subcategoria_id) || 'Toda a categoria' } : null,
-          { rotulo: 'Resp.', f: (a) => etiqueta(a.responsavel), k: 'responsavel' },
-          { rotulo: 'Duração', f: (a) => `${a.duracao_dias} dia(s) útil(eis)`, ord: (a) => a.duracao_dias },
-          { rotulo: 'Ativa', f: (a) => a.ativo ? 'Sim' : 'Não' },
-        ].filter(Boolean), lista, { aoClicar: (a) => editarAtiv(a, a.categoria_id) }) : h('p', { class: 'vazio' }, 'Nenhuma atividade.'));
+        lista.length ? blocos.map(([, sub, l]) => [sub ? h('div', { class: 'subcat-titulo' }, sub) : null, tabelaAtiv(l)])
+          : h('p', { class: 'vazio' }, 'Nenhuma atividade.'));
     }));
 
   limpar(el, h('h1', {}, 'Cadastros'),
@@ -169,4 +179,48 @@ export async function paginaCadastros(el, aba) {
       h('div', { class: 'acoes esquerda' }, botao('Incluir', () => sugerirNoServico(t, editarRegistro({ titulo: 'item', tabela: t, campos: [...campos, { k: 'ativo', rotulo: 'Ativo', tipo: 'marcar', padrao: true }], depois: recarregar })))),
       tabela([...campos.map((c) => c.k === 'palavras_chave' ? { rotulo: 'Palavras-chave', k: c.k, classe: 'texto', f: (r) => listaPalavras(r.palavras_chave).join(', ') } : { rotulo: c.rotulo, k: c.k, classe: 'texto' }), { rotulo: 'Ativo', f: (r) => r.ativo === false ? 'Não' : 'Sim' }], listas[i],
         { aoClicar: (r) => sugerirNoServico(t, editarRegistro({ titulo: 'item', tabela: t, registro: r, campos: [...campos, { k: 'ativo', rotulo: 'Ativo', tipo: 'marcar' }], depois: recarregar })) }))));
+}
+
+// Prévia: o cronograma que uma OS nova da subcategoria escolhida receberia hoje
+// (mesma regra do gerar_cronograma_preliminar no banco).
+export function montarCronogramaPadrao(ativs, categoriaId, subcategoriaId, inicio = hoje()) {
+  const lista = ativs.filter((a) => a.ativo && (a.categoria_id == null
+      || (a.categoria_id === categoriaId && (a.subcategoria_id == null || a.subcategoria_id === subcategoriaId))))
+    .sort((a, b) => a.ordem - b.ordem || a.id - b.id);
+  let proximo = inicio;
+  while ([0, 6].includes(new Date(proximo + 'T12:00:00').getDay())) proximo = somarDiasUteis(proximo, 1, false);
+  let anterior = null;
+  return lista.map((a) => {
+    const ini = a.junto_anterior && anterior ? anterior : proximo;
+    const fim = a.duracao_dias > 1 ? somarDiasUteis(ini, a.duracao_dias - 1, true) : ini;
+    anterior = ini;
+    const depois = somarDiasUteis(fim, 1, true);
+    if (depois > proximo) proximo = depois;
+    return { ...a, data_inicio: ini, data_termino: fim };
+  });
+}
+
+function previaCronograma(ativs, cats, subs) {
+  const sel = h('select', {},
+    h('option', { value: '' }, 'Ver como fica o cronograma de uma subcategoria…'),
+    cats.filter((c) => c.ativo).map((c) => h('optgroup', { label: c.descricao },
+      h('option', { value: `${c.id}|` }, `${c.descricao} (toda a categoria)`),
+      subs.filter((x) => x.categoria_id === c.id && x.ativo).map((x) => h('option', { value: `${c.id}|${x.id}` }, x.descricao)))));
+  const saida = h('div', {});
+  sel.addEventListener('change', () => {
+    if (!sel.value) return limpar(saida);
+    const [c, s] = sel.value.split('|').map((v) => v ? Number(v) : null);
+    const linhas = montarCronogramaPadrao(ativs, c, s);
+    const fim = linhas.reduce((m, l) => l.data_termino > m ? l.data_termino : m, '');
+    limpar(saida,
+      h('p', { class: 'ajuda' }, `${linhas.length} atividades, de ${fmtData(linhas[0]?.data_inicio)} a ${fmtData(fim)} (OS aceita hoje). Clique numa atividade para alterar no cadastro.`),
+      tabela([
+        { rotulo: 'Início', f: (a) => fmtData(a.data_inicio) },
+        { rotulo: 'Término', f: (a) => fmtData(a.data_termino) },
+        { rotulo: 'Atividade', k: 'descricao', classe: 'texto' },
+        { rotulo: 'Origem', f: (a) => a.categoria_id == null ? 'Geral' : (a.subcategoria_id ? 'Subcategoria' : 'Categoria') },
+        { rotulo: 'Resp.', f: (a) => etiqueta(a.responsavel) },
+      ], linhas, { vazio: 'Nenhuma atividade.' }));
+  });
+  return h('div', { class: 'previa-cronograma' }, sel, saida);
 }
