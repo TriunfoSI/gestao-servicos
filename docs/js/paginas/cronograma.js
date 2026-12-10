@@ -67,6 +67,22 @@ export function atividadesDaOS(os, todas = false) {
     .sort((x, y) => x.ordem - y.ordem || x.id - y.id);
 }
 
+// Agrupa as atividades do cadastro: Gerais, depois cada categoria (toda a categoria e cada subcategoria), na ordem do cronograma
+function gruposDeAtividades(lista) {
+  const cats = st.listas.os_categoria || [], subs = st.listas.os_subcategoria || [];
+  const nomeCat = (id) => cats.find((c) => c.id === id)?.descricao || 'Categoria';
+  const nomeSub = (id) => subs.find((c) => c.id === id)?.descricao || 'Subcategoria';
+  const grupos = new Map();
+  for (const a of lista) {
+    const chave = a.categoria_id == null ? 'geral' : `${nomeCat(a.categoria_id)}|${a.subcategoria_id ? nomeSub(a.subcategoria_id) : ''}`;
+    const titulo = a.categoria_id == null ? 'Gerais (todas as OS)'
+      : nomeCat(a.categoria_id) + (a.subcategoria_id ? ' › ' + nomeSub(a.subcategoria_id) : ' (toda a categoria)');
+    if (!grupos.has(chave)) grupos.set(chave, [titulo, []]);
+    grupos.get(chave)[1].push(a);
+  }
+  return [...grupos.entries()].sort(([x], [y]) => x === 'geral' ? -1 : y === 'geral' ? 1 : x.localeCompare(y, 'pt-BR')).map(([, g]) => g);
+}
+
 const proximoDiaUtil = (d) => {
   const x = new Date(d + 'T12:00:00');
   while (x.getDay() === 0 || x.getDay() === 6) x.setDate(x.getDate() + 1);
@@ -103,11 +119,24 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
     const usadas = new Set(linhas.map((l) => l.atividade_id).filter(Boolean));
     const nomes = new Set(linhas.map((l) => (l.descricao || '').toLowerCase()));
     const lista = atividadesDaOS(os, todas.checked);
-    limpar(caixa, lista.length ? lista.map((a) => {
+    const chip = (a) => {
       const ja = usadas.has(a.id) || nomes.has(a.descricao.toLowerCase());
       return h('button', { type: 'button', class: 'chip' + (ja ? ' usado' : ''), title: ja ? 'Já está no cronograma (clique para incluir de novo)' : `${a.responsavel} · ${a.duracao_dias} dia(s) útil(eis)`,
         onclick: () => novaLinha(a) }, ja ? '✓ ' : '+ ', a.descricao, h('small', {}, ' · ' + a.responsavel));
-    }) : h('p', { class: 'vazio' }, eGestor() ? 'Nenhuma atividade cadastrada para esta categoria. Cadastre em Cadastros > Atividades do cronograma.' : 'Nenhuma atividade cadastrada para esta categoria.'));
+    };
+    limpar(caixa, lista.length ? gruposDeAtividades(lista).map(([titulo, itens]) =>
+      h('div', { class: 'grupo-atividades' }, h('div', { class: 'grupo-titulo' }, titulo), h('div', { class: 'grupo-chips' }, itens.map(chip))))
+      : h('p', { class: 'vazio' }, eGestor() ? 'Nenhuma atividade cadastrada para esta categoria. Cadastre em Cadastros > Atividades do cronograma.' : 'Nenhuma atividade cadastrada para esta categoria.'));
+  }
+
+  // Inclui de uma vez as atividades do modelo (Gerais + categoria/subcategoria da OS) que ainda não estão no cronograma
+  function incluirModelo() {
+    const usadas = new Set(linhas.map((l) => l.atividade_id).filter(Boolean));
+    const nomes = new Set(linhas.map((l) => (l.descricao || '').toLowerCase()));
+    const faltam = atividadesDaOS(os).filter((a) => !usadas.has(a.id) && !nomes.has(a.descricao.toLowerCase()));
+    if (!faltam.length) return aviso('Todas as atividades do modelo já estão no cronograma.');
+    faltam.forEach((a) => novaLinha(a));
+    aviso(`${faltam.length} atividade(s) do modelo incluída(s) no fim do cronograma. Confira as datas e salve.`);
   }
 
   const ctrl = (l, k, el) => { el.addEventListener('change', () => { l[k] = el.value.trim() || null; if (k === 'descricao') desenharCaixa(); }); return el; };
@@ -165,6 +194,7 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
       h('label', { class: 'marcar direita' }, todas, ' Mostrar de todas as categorias')),
     caixa,
     h('div', { class: 'acoes esquerda' },
+      botao('Incluir todas as atividades do modelo', incluirModelo),
       botao('+ Atividade nova (fora do cadastro)', () => novaLinha()),
       botao('Ordenar por data de início', ordenar)),
     h('div', { class: 'tabela-rolagem' }, h('table', { class: 'tabela tabela-edicao' },
