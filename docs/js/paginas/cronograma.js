@@ -1,5 +1,6 @@
 import { sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, editarRegistro, opcoesEquipe, opcoesLista,
-  eGestor, perfil, botao, abrirJanela, somarDiasUteis, chaveOS } from '../base.js';
+  eGestor, perfil, botao, abrirJanela, chaveOS } from '../base.js';
+import { proximoUtil, anteriorUtil, somarUteis, terminoPorDuracao, contarUteis, dataFinalPrazo, distribuirNoPrazo, nomeFeriado } from '../dias-uteis.js';
 
 // Cronograma: atividades com período para cumprir o escopo técnico da OS.
 export const SIT_CRONO = ['Não iniciada', 'Em andamento', 'Concluída'];
@@ -42,6 +43,8 @@ export function editarAtividade(registro, osId, depois, tecnicoOS = null) {
   return editarRegistro({ titulo: 'atividade do cronograma', tabela: 'cronograma', registro, campos, depois,
     extras: registro ? {} : { os_id: osId }, podeExcluir: !so,
     antesDeSalvar: (d) => {
+      if (d.data_inicio && !so) d.data_inicio = proximoUtil(d.data_inicio);       // início e término sempre em dia útil
+      if (d.data_termino && !so) d.data_termino = anteriorUtil(d.data_termino);
       if (d.data_inicio && d.data_termino && d.data_termino < d.data_inicio) { aviso('O término não pode ser antes do início.', 'erro'); throw new Error('datas'); }
       if (!so) {
         d.preliminar = false;   // alterada pelo técnico = validada
@@ -83,11 +86,7 @@ function gruposDeAtividades(lista) {
   return [...grupos.entries()].sort(([x], [y]) => x === 'geral' ? -1 : y === 'geral' ? 1 : x.localeCompare(y, 'pt-BR')).map(([, g]) => g);
 }
 
-const proximoDiaUtil = (d) => {
-  const x = new Date(d + 'T12:00:00');
-  while (x.getDay() === 0 || x.getDay() === 6) x.setDate(x.getDate() + 1);
-  return x.toLocaleDateString('sv-SE');
-};
+const proximoDiaUtil = proximoUtil;
 
 // ------------------------------------------------------------------ edição em tabela
 // Mostra todas as atividades da OS numa tabela editável. Em cima, uma caixa com as
@@ -95,7 +94,7 @@ const proximoDiaUtil = (d) => {
 // (logo depois da última atividade, pela duração cadastrada).
 export function editarCronogramaEmTabela(os, existentes, depois) {
   let fechar;
-  let linhas = existentes.map((a) => ({ ...a, _orig: a }));
+  let linhas = existentes.map((a) => ({ ...a, duracao: contarUteis(a.data_inicio, a.data_termino) || 1, _orig: a }));
   const removidas = [];
   const corpo = h('tbody');
   const todas = h('input', { type: 'checkbox' });
@@ -107,9 +106,9 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
     const ult = ultimaData();
     const ant = linhas[linhas.length - 1];
     const inicio = dados.junto_anterior && ant?.data_inicio ? ant.data_inicio   // "junto com a anterior" no cadastro
-      : proximoDiaUtil(ult ? somarDiasUteis(ult, 1, true) : (os.data_aceite && os.data_aceite > hoje() ? os.data_aceite : hoje()));
+      : proximoDiaUtil(ult ? somarUteis(ult, 1) : (iniPrazo.value || (os.data_aceite && os.data_aceite > hoje() ? os.data_aceite : hoje())));
     const dur = dados.duracao_dias || 1;
-    linhas.push({ descricao: dados.descricao || '', data_inicio: inicio, data_termino: dur > 1 ? somarDiasUteis(inicio, dur - 1, true) : inicio,
+    linhas.push({ descricao: dados.descricao || '', data_inicio: inicio, duracao: dur, data_termino: terminoPorDuracao(inicio, dur),
       responsavel_parte: dados.responsavel || 'Triunfo', situacao: 'Não iniciada', atividade_id: dados.id || null });
     desenhar();
     if (!dados.id) setTimeout(() => corpo.querySelector('tr:last-child input')?.focus(), 20);
@@ -129,22 +128,55 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
       : h('p', { class: 'vazio' }, eGestor() ? 'Nenhuma atividade cadastrada para esta categoria. Cadastre em Cadastros > Atividades do cronograma.' : 'Nenhuma atividade cadastrada para esta categoria.'));
   }
 
-  // Inclui de uma vez as atividades do modelo (Gerais + categoria/subcategoria da OS) que ainda não estão no cronograma
-  function incluirModelo() {
+  // ---- gerar no prazo: data inicial + prazo (dias úteis ou corridos); as atividades do modelo
+  // são distribuídas nesse período, proporcional à duração do cadastro
+  const iniPrazo = h('input', { type: 'date' });
+  const diasPrazo = h('input', { type: 'number', min: 1, step: 1, class: 'curto', placeholder: 'dias' });
+  const tipoPrazo = h('select', {}, h('option', { value: 'uteis' }, 'Dias úteis'), h('option', { value: 'corridos' }, 'Dias corridos'));
+  const infoPrazo = h('span', { class: 'txt-cinza' });
+  const finalPrazo = () => iniPrazo.value && Number(diasPrazo.value) > 0 ? dataFinalPrazo(iniPrazo.value, Number(diasPrazo.value), tipoPrazo.value) : null;
+  const mostrarPrazo = () => {
+    const f = finalPrazo();
+    limpar(infoPrazo, f ? `Início ${fmtData(proximoUtil(iniPrazo.value))} · data final ${fmtData(f)} · ${contarUteis(proximoUtil(iniPrazo.value), f)} dia(s) útil(eis)` : '');
+  };
+  [iniPrazo, diasPrazo, tipoPrazo].forEach((e) => e.addEventListener('input', mostrarPrazo));
+  function distribuir() {
+    const f = finalPrazo();
+    if (!f) return aviso('Informe a data inicial e o prazo em dias.', 'erro');
+    // preliminares ainda não iniciadas (montadas automaticamente) saem e são refeitas no prazo
+    linhas = linhas.filter((l) => {
+      const auto = l.preliminar && l.situacao === 'Não iniciada' && l.atividade_id;
+      if (auto && l.id) removidas.push(l.id);
+      return !auto;
+    });
     const usadas = new Set(linhas.map((l) => l.atividade_id).filter(Boolean));
     const nomes = new Set(linhas.map((l) => (l.descricao || '').toLowerCase()));
     const faltam = atividadesDaOS(os).filter((a) => !usadas.has(a.id) && !nomes.has(a.descricao.toLowerCase()));
-    if (!faltam.length) return aviso('Todas as atividades do modelo já estão no cronograma.');
-    faltam.forEach((a) => novaLinha(a));
-    aviso(`${faltam.length} atividade(s) do modelo incluída(s) no fim do cronograma. Confira as datas e salve.`);
+    if (!faltam.length) { desenhar(); return aviso('Todas as atividades do modelo já estão no cronograma.'); }
+    const { linhas: novas, estourou } = distribuirNoPrazo(faltam, iniPrazo.value, f);
+    novas.forEach((n) => linhas.push({ descricao: n.atividade.descricao, data_inicio: n.data_inicio, data_termino: n.data_termino, duracao: n.duracao,
+      responsavel_parte: n.atividade.responsavel || 'Triunfo', situacao: 'Não iniciada', atividade_id: n.atividade.id }));
+    desenhar();
+    aviso(estourou ? `O prazo é curto para ${faltam.length} atividades: cada uma ficou com 1 dia e o cronograma passou da data final. Ajuste as durações.`
+      : `${faltam.length} atividade(s) distribuída(s) até ${fmtData(f)}. Ajuste início e duração se precisar e salve.`, estourou ? 'erro' : 'ok');
   }
 
+  // início e duração definem o término (sempre em dia útil); as outras linhas não mudam
+  const recalcular = (l) => { if (l.data_inicio) l.data_termino = terminoPorDuracao(l.data_inicio, l.duracao || 1); };
   const ctrl = (l, k, el) => { el.addEventListener('change', () => { l[k] = el.value.trim() || null; if (k === 'descricao') desenharCaixa(); }); return el; };
   function desenhar() {
     limpar(corpo, linhas.map((l, i) => h('tr', { class: l.preliminar ? 'preliminar' : '' },
       h('td', { 'data-rotulo': 'Atividade', class: 'texto' }, ctrl(l, 'descricao', h('input', { type: 'text', value: l.descricao || '', list: 'dl-atividades', required: true }))),
-      h('td', { 'data-rotulo': 'Início' }, ctrl(l, 'data_inicio', h('input', { type: 'date', value: l.data_inicio || '' }))),
-      h('td', { 'data-rotulo': 'Término' }, ctrl(l, 'data_termino', h('input', { type: 'date', value: l.data_termino || '' }))),
+      h('td', { 'data-rotulo': 'Início' }, h('input', { type: 'date', value: l.data_inicio || '', onchange: (e) => {
+        if (!e.target.value) return;
+        const d = proximoUtil(e.target.value);
+        if (d !== e.target.value) aviso(`${fmtData(e.target.value)} não é dia útil${nomeFeriado(e.target.value) ? ' (' + nomeFeriado(e.target.value) + ')' : ''}: o início foi para ${fmtData(d)}.`);
+        l.data_inicio = d; recalcular(l); desenhar();
+      } })),
+      h('td', { 'data-rotulo': 'Duração (dias úteis)' }, h('input', { type: 'number', min: 1, step: 1, class: 'curto', value: l.duracao || 1, onchange: (e) => {
+        l.duracao = Math.max(1, Math.round(Number(e.target.value) || 1)); recalcular(l); desenhar();
+      } })),
+      h('td', { 'data-rotulo': 'Término' }, h('span', { class: 'termino-calc', title: 'Calculado pelo início e pela duração' }, fmtData(l.data_termino))),
       h('td', { 'data-rotulo': 'Resp.' }, ctrl(l, 'responsavel_parte', h('select', {}, RESP_PARTE.map((r) => h('option', { selected: r === l.responsavel_parte }, r))))),
       h('td', { 'data-rotulo': 'Situação' }, ctrl(l, 'situacao', h('select', {}, SIT_CRONO.map((r) => h('option', { selected: r === l.situacao }, r))))),
       h('td', {}, h('button', { type: 'button', class: 'btn-icone', title: 'Tirar do cronograma', 'aria-label': 'Tirar do cronograma', onclick: () => {
@@ -190,15 +222,20 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
   const temPreliminar = existentes.some((a) => a.preliminar);
   const conteudo = h('div', { class: 'editor-cronograma' },
     h('datalist', { id: 'dl-atividades' }, [...new Set((st.listas.atividade_padrao || []).filter((a) => a.ativo !== false).map((a) => a.descricao))].map((d) => h('option', { value: d }))),
+    h('div', { class: 'prazo-cronograma' },
+      h('strong', {}, 'Gerar no prazo do contrato'),
+      h('small', {}, ' — as atividades do modelo que ainda não estão no cronograma são distribuídas nesse período (início e término sempre em dia útil; sem feriados nacionais, de SP e de Santos).'),
+      h('div', { class: 'linha-prazo' },
+        h('label', {}, 'Data inicial ', iniPrazo), h('label', {}, 'Prazo ', diasPrazo), h('label', {}, tipoPrazo),
+        botao('Distribuir atividades no prazo', distribuir, 'primario'), infoPrazo)),
     h('div', { class: 'caixa-topo' }, h('strong', {}, 'Atividades do cadastro'), h('small', {}, ' — clique para incluir no cronograma'),
       h('label', { class: 'marcar direita' }, todas, ' Mostrar de todas as categorias')),
     caixa,
     h('div', { class: 'acoes esquerda' },
-      botao('Incluir todas as atividades do modelo', incluirModelo),
       botao('+ Atividade nova (fora do cadastro)', () => novaLinha()),
       botao('Ordenar por data de início', ordenar)),
     h('div', { class: 'tabela-rolagem' }, h('table', { class: 'tabela tabela-edicao' },
-      h('thead', {}, h('tr', {}, ['Atividade', 'Início', 'Término', 'Resp.', 'Situação', ''].map((t) => h('th', {}, t)))), corpo)),
+      h('thead', {}, h('tr', {}, ['Atividade', 'Início', 'Dias úteis', 'Término', 'Resp.', 'Situação', ''].map((t) => h('th', {}, t)))), corpo)),
     h('label', { class: 'marcar' }, validar, temPreliminar
       ? ' Validar o cronograma (as atividades preliminares deixam de ser preliminares e passam a aparecer no link do cliente)'
       : ' Atividades validadas (aparecem no link do cliente)'),
