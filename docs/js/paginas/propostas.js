@@ -2,6 +2,7 @@
 // Os pedidos do formulário público (proposta.html) já chegam como proposta "Solicitada".
 import { sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, fmtDataHora, fmtReais, abrirJanela, confirmar, botao, secao,
   cartao, formulario, opcoesLista, opcoesEquipe, eGestor, hoje } from '../base.js';
+import { propostaDoDocx, sugerirSubcategoria } from '../proposta-word.js';
 
 const BALDE = 'solicitacoes-proposta';
 export const SIT_PROPOSTA = ['Solicitada', 'Em elaboração', 'Valoração', 'Em revisão', 'Enviada', 'Aprovada', 'Não aprovada', 'Cancelada'];
@@ -90,20 +91,30 @@ function ligarCategoria(form) {
   atualizar();
 }
 
-export function editarProposta(registro, depois) {
+export function editarProposta(registro, depois, importado = null) {
   let fechar;
   const nova = !registro?.id;
-  const form = formulario(camposProposta(), registro || {}, {
-    rotuloSalvar: nova ? 'Cadastrar proposta' : 'Salvar',
+  const campos = camposProposta();
+  if (importado) campos.unshift(
+    { tipo: 'info', rotulo: resumoImportacao(importado) },
+    { k: 'numero', rotulo: 'Nº da proposta', obrig: true, ajuda: '6 dígitos: sequência, mês e ano (ex.: 661226).' },
+    { k: 'rev_numero', rotulo: 'Revisão do arquivo', tipo: 'numero', obrig: true, ajuda: '0 = REV00, o primeiro envio ao cliente.' },
+    { k: 'rev_motivo', rotulo: 'Motivo da revisão', tipo: 'opcoes', opcoes: MOTIVOS, numerico: false, ajuda: 'Para REV01 em diante.' });
+  const form = formulario(campos, registro || {}, {
+    rotuloSalvar: importado ? (importado.existente ? 'Atualizar proposta e gravar a revisão' : 'Cadastrar proposta') : nova ? 'Cadastrar proposta' : 'Salvar',
     aoSalvar: async (d) => {
       let id = registro?.id;
-      if (nova) {
+      if (importado) {
+        id = await gravarImportada(d, importado);
+        if (!id) return;
+      } else if (nova) {
         const r = await q(sb.from('proposta').insert(d).select('id,numero').single());
         id = r.id; aviso(`Proposta ${r.numero} cadastrada.`);
       } else {
         await q(sb.from('proposta').update(d).eq('id', id)); aviso('Alterações salvas.');
       }
-      fechar(); depois ? depois(id) : (location.hash = `#/propostas/${id}`);
+      fechar(); window.dispatchEvent(new Event('propostas-alteradas'));
+      depois ? depois(id) : (location.hash = `#/propostas/${id}`);
     },
     aoExcluir: !nova && eGestor() ? async () => {
       if (!(await confirmar(`Excluir a proposta ${registro.numero}? As revisões também serão apagadas.`))) return;
@@ -112,7 +123,112 @@ export function editarProposta(registro, depois) {
     } : null,
   });
   ligarCategoria(form);
-  fechar = abrirJanela(nova ? 'Nova proposta' : `Alterar proposta ${registro.numero}`, form, { largo: true });
+  if (nova && !importado) form.prepend(botaoImportarWord(() => fechar(), depois));
+  fechar = abrirJanela(importado ? 'Nova proposta pelo Word: confira antes de gravar' : nova ? 'Nova proposta' : `Alterar proposta ${registro.numero}`, form, { largo: true });
+}
+
+// ------------------------------------------------------------------ proposta a partir do Word
+const soDigitos = (t) => (t || '').replace(/\D/g, '');
+const primeiroDocumento = (t) => soDigitos((String(t || '').match(/\d[\d./-]{9,}\d/) || [''])[0]);
+const SIT_REV_DA_PROPOSTA = { Enviada: 'Enviada', Aprovada: 'Aprovada', 'Não aprovada': 'Não aprovada', 'Em revisão': 'Solicitação de revisão' };
+
+// caixa no alto da "Nova proposta": escolher o .docx e preencher o formulário com o que foi lido
+function botaoImportarWord(fecharAtual, depois) {
+  const arquivo = h('input', { type: 'file', accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', style: 'display:none' });
+  const estado = h('span', { class: 'txt-cinza' });
+  arquivo.addEventListener('change', async () => {
+    const f = arquivo.files[0];
+    if (!f) return;
+    estado.textContent = ' Lendo o arquivo...';
+    try {
+      const imp = await lerPropostaWord(f);
+      fecharAtual();
+      editarProposta(imp.registro, depois, imp);
+    } catch (e) {
+      console.error(e);
+      estado.textContent = '';
+      aviso(e.message || 'Não consegui ler este arquivo. Use o Word (.docx), não o PDF.', 'erro');
+      arquivo.value = '';
+    }
+  });
+  return h('div', { class: 'alerta cinza importar-word' },
+    h('strong', {}, 'Tem o Word da proposta? '),
+    'O sistema lê o arquivo (.docx) e preenche o cadastro: nº, revisão, contratante, contato, local, escopo, valor, validade e data de envio. Você confere antes de gravar. ',
+    h('label', { class: 'btn pequeno primario' }, 'Preencher pelo Word (.docx)', arquivo), estado);
+}
+
+async function lerPropostaWord(f) {
+  if (!/\.docx$/i.test(f.name)) throw new Error('Escolha o arquivo Word (.docx) da proposta. O PDF não serve.');
+  const r = await propostaDoDocx(new Uint8Array(await f.arrayBuffer()), f.name);
+  const d = r.dados;
+  const [existente, clientes] = await Promise.all([
+    d.numero ? q(sb.from('proposta').select('id,numero,titulo,situacao,data_solicitacao,data_envio,valor,responsavel_id').eq('numero', d.numero).maybeSingle()) : null,
+    q(sb.from('cliente').select('id,nome,cpf_cnpj')),
+  ]);
+  const revisoes = existente ? await q(sb.from('proposta_revisao').select('id,numero').eq('proposta_id', existente.id)) : [];
+  const doc = primeiroDocumento(d.contratante_cpf_cnpj);
+  const cliente = doc ? clientes.find((c) => primeiroDocumento(c.cpf_cnpj) === doc) : null;
+  const sub = sugerirSubcategoria(r.textoCategoria, st.listas.os_subcategoria);
+  const registro = { ...d, situacao: 'Enviada', rev_numero: d.revisao, rev_motivo: d.revisao === 0 ? 'Proposta Inicial' : null,
+    categoria_id: sub?.categoria_id ?? null, subcategoria_id: sub?.id ?? null };
+  delete registro.revisao;
+  if (existente) registro.data_solicitacao = existente.data_solicitacao;   // já cadastrada (ex.: veio do formulário): mantém a data
+  return { registro, arquivo: f.name, valorExplicacao: r.valorExplicacao, avisos: r.avisos, existente, revisoes, clientes, cliente, sub };
+}
+
+function resumoImportacao(imp) {
+  const r = imp.registro;
+  const cat = imp.sub ? [(st.listas.os_categoria || []).find((c) => c.id === imp.sub.categoria_id)?.descricao, imp.sub.descricao].filter(Boolean).join(' › ') : null;
+  const revJa = imp.revisoes.some((x) => x.numero === r.rev_numero);
+  return h('div', { class: 'resumo-importacao' },
+    h('p', {}, 'Dados lidos do arquivo ', h('strong', {}, imp.arquivo), '. Confira e corrija o que precisar antes de gravar.'),
+    h('ul', {},
+      imp.existente
+        ? h('li', { class: 'txt-amarelo' }, `A proposta ${imp.existente.numero} já está cadastrada (${imp.existente.situacao}). Ao gravar, os dados dela são atualizados com os do Word e a revisão ${rev(r.rev_numero)} ${revJa ? 'que já existe recebe o valor e a data deste arquivo' : 'é registrada'}.${!imp.revisoes.length && r.rev_numero > 0 ? ' O envio original (valor e data atuais) fica guardado como REV00.' : ''}`)
+        : h('li', {}, `Proposta nova: será cadastrada com o nº ${r.numero || '(informe)'} e a revisão ${rev(r.rev_numero)}.`),
+      h('li', {}, h('strong', {}, 'Valor: '), r.valor != null ? fmtReais(r.valor) + '. ' : '', imp.valorExplicacao),
+      h('li', {}, imp.cliente ? ['Cliente já cadastrado: ', h('strong', {}, imp.cliente.nome), ' (a proposta fica ligada a ele).']
+        : 'CPF/CNPJ não encontrado no cadastro de clientes: o cliente é cadastrado quando a OS for criada.'),
+      h('li', {}, cat ? ['Categoria sugerida pelo título: ', h('strong', {}, cat), '. Confira.'] : 'Não consegui sugerir a categoria: escolha abaixo.'),
+      imp.avisos.map((a) => h('li', { class: 'txt-amarelo' }, a))));
+}
+
+// grava a proposta lida do Word + a revisão do arquivo; devolve o id (ou null se não gravou)
+async function gravarImportada(d, imp) {
+  const { numero, rev_numero: rv, rev_motivo: motivo, ...dados } = d;
+  if (!/^\d{6}$/.test(numero || '')) { aviso('O nº da proposta precisa ter 6 dígitos (ex.: 661226).', 'erro'); return null; }
+  const doc = primeiroDocumento(dados.contratante_cpf_cnpj);
+  const cliente = doc ? imp.clientes.find((c) => primeiroDocumento(c.cpf_cnpj) === doc) : null;
+  if (cliente) dados.cliente_id = cliente.id;
+  const revisao = { numero: rv, motivo: motivo || (rv === 0 ? 'Proposta Inicial' : 'Outros'), situacao: SIT_REV_DA_PROPOSTA[dados.situacao] || 'Em elaboração',
+    data_envio: dados.data_envio || null, valor: dados.valor, elaborada_por_id: st.eu.id };
+  const existente = await q(sb.from('proposta').select('id,numero,situacao,data_envio,valor,responsavel_id').eq('numero', numero).maybeSingle());
+
+  if (!existente) {
+    const [, seq, mes, aa] = numero.match(/^(\d{2})(\d{2})(\d{2})$/);
+    const p = await q(sb.from('proposta').insert({ ...dados, numero, sequencial: Number(seq), mes: Number(mes), ano: 2000 + Number(aa),
+      data_solicitacao: dados.data_solicitacao || dados.data_envio || hoje() }).select('id,numero').single());
+    await q(sb.from('proposta_revisao').insert({ ...revisao, proposta_id: p.id }));
+    aviso(`Proposta ${p.numero} cadastrada com a revisão ${rev(rv)}.`);
+    return p.id;
+  }
+
+  if (!(await confirmar(`A proposta ${numero} já está cadastrada. Atualizar os dados dela com os do Word e gravar a revisão ${rev(rv)}?`))) return null;
+  // situação, valor e data de envio vêm da revisão mais recente (gatilho); a data da solicitação fica a original
+  const { situacao, data_solicitacao, valor, data_envio, ...atualizar } = dados;
+  await q(sb.from('proposta').update(atualizar).eq('id', existente.id));
+  const revisoes = await q(sb.from('proposta_revisao').select('id,numero').eq('proposta_id', existente.id));
+  const mesma = revisoes.find((x) => x.numero === rv);
+  if (mesma) await q(sb.from('proposta_revisao').update({ data_envio: revisao.data_envio, valor: revisao.valor }).eq('id', mesma.id));
+  else {
+    // regra das revisões: proposta já enviada sem revisão cadastrada guarda o envio original como REV00
+    const jaEnviada = !!existente.data_envio || JA_ENVIADA.includes(existente.situacao);
+    const rev00 = !revisoes.length && rv > 0 && jaEnviada ? [{ proposta_id: existente.id, numero: 0, motivo: 'Proposta Inicial', situacao: 'Enviada',
+      data_envio: existente.data_envio || null, valor: existente.valor ?? null, elaborada_por_id: existente.responsavel_id || null }] : [];
+    await q(sb.from('proposta_revisao').insert([...rev00, { ...revisao, proposta_id: existente.id }]));
+  }
+  aviso(`Proposta ${numero} atualizada e revisão ${rev(rv)} gravada.`);
+  return existente.id;
 }
 
 // exclui a revisão e faz a proposta voltar a seguir a revisão que ficou como mais recente (valor, situação, envio)
