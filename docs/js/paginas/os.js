@@ -454,10 +454,8 @@ async function abaCronograma(el, ctx) {
   const linhas = ordenarCronogramaOS(await q(sb.from('v_cronograma').select('*').eq('os_id', os.id)));
   const recarregar = () => abaCronograma(el, ctx);
   const preliminares = linhas.filter((a) => a.preliminar).length;
-  const gerar = async () => {
-    const n = await q(sb.rpc('gerar_cronograma_preliminar', { p_os: os.id }));
-    aviso(n ? `${n} atividades incluídas no cronograma preliminar.` : 'Nenhuma atividade do cadastro para incluir.'); recarregar();
-  };
+  // gerar = abrir a edição em tabela, onde se informa a data inicial e o prazo do contrato
+  const gerar = () => editarCronogramaEmTabela(os, linhas, recarregar);
   const validarTudo = async () => {
     await q(sb.from('cronograma').update({ preliminar: false }).eq('os_id', os.id).eq('preliminar', true));
     aviso('Cronograma validado. As atividades já aparecem no link do cliente.'); recarregar();
