@@ -5,6 +5,7 @@ const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO R
 const camposCliente = [
   { k: 'nome', rotulo: 'Nome / razão social', obrig: true, largura: 2 },
   { k: 'nome_reduzido', rotulo: 'Nome curto' },
+  { k: 'codigo', rotulo: 'Código do cliente', ajuda: 'Usado no nome dos arquivos dos documentos técnicos. Ex.: HIPERCON' },
   { k: 'cpf_cnpj', rotulo: 'CPF / CNPJ' },
   { k: 'telefone', rotulo: 'Telefone' },
   { k: 'email', rotulo: 'E-mail', tipo: 'email' },
@@ -69,7 +70,7 @@ export async function paginaCliente(el, id) {
     h('div', { class: 'migalha' }, h('a', { href: '#/clientes' }, 'Clientes'), ' / ', c.nome_reduzido || c.nome),
     h('h1', {}, c.nome),
     secao('Dados do cliente', eFinanceiro() ? botao('Editar', () => editarCliente(c, recarregar)) : null,
-      h('dl', { class: 'detalhes' }, item('Nome curto', c.nome_reduzido), item('CPF/CNPJ', c.cpf_cnpj), item('Telefone', c.telefone),
+      h('dl', { class: 'detalhes' }, item('Nome curto', c.nome_reduzido), item('Código', c.codigo), item('CPF/CNPJ', c.cpf_cnpj), item('Telefone', c.telefone),
         item('E-mail', c.email), item('Endereço', c.endereco), item('Município/UF', [c.municipio, c.uf].filter(Boolean).join(' / ')))),
     secao('Contatos', eFinanceiro() ? botao('Incluir contato', () => editarRegistro({ titulo: 'contato', tabela: 'contato', campos: camposContato, extras: { cliente_id: id }, depois: recarregar }), 'primario') : null,
       tabela([

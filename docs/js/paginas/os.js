@@ -103,7 +103,6 @@ function camposDados(contatos, { tecnico = false } = {}) {
     { k: 'local_endereco', rotulo: 'Endereço do local', tipo: 'area', linhas: 2 },
     { k: 'municipio', rotulo: 'Município' },
     { k: 'uf', rotulo: 'UF', tipo: 'opcoes', opcoes: UFS, numerico: false, padrao: 'SP' },
-    { k: 'codigo_cliente', rotulo: 'Código interno do cliente' },
     { k: 'dropbox_url', rotulo: 'Link da pasta no Dropbox', tipo: 'url', largura: 2 },
   ];
 }
@@ -201,6 +200,7 @@ export async function paginaOS(el, id, aba = 'dados') {
   id = Number(id);
   const os = await q(sb.from('v_os').select('*').eq('id', id).maybeSingle());
   if (!os) { limpar(el, h('div', { class: 'alerta erro' }, 'OS não encontrada ou sem permissão de acesso.')); return; }
+  os.cliente_codigo = (await q(sb.from('cliente').select('codigo').eq('id', os.cliente_id).maybeSingle()))?.codigo || null;
   const podeEditar = eGestor() || os.responsavel_id === st.eu.id;
   // serviço terminado (técnico e comercial) com ART não baixada = pendência
   const artsPendentes = os.sit_contrato === 'Encerrado'
@@ -273,7 +273,7 @@ async function abaDados(el, { os, podeEditar, recarregar }) {
       item('Data do aceite', fmtData(os.data_aceite)), item('Tipo de aceite', os.tipo_aceite),
       item('Término', fmtData(os.data_termino)), item('Prazo contratual', os.prazo_contratual),
       item('Local', os.local), item('Endereço do local', os.local_endereco),
-      item('Município/UF', [os.municipio, os.uf].filter(Boolean).join(' / ')), item('Código do cliente', os.codigo_cliente),
+      item('Município/UF', [os.municipio, os.uf].filter(Boolean).join(' / ')), item('Código do cliente', os.cliente_codigo),
       item('Palavras-chave', listaPalavras(os.palavras_chave).length ? chipsPalavras(os.palavras_chave) : null),
       item('Detalhe da situação técnica', os.sit_tecnica_detalhe),
       item('Situação atualizada em', fmtData(os.situacao_atualizada_em)),
@@ -541,6 +541,18 @@ async function abaTarefas(el, ctx) {
 const TIPOS_DOC = ['Docs. Contratuais', 'Documento', 'Processo', 'ART'];
 const SITUACOES_DOC = ['Em andamento', 'Encerrado', 'Pendente', 'Ativa', 'Baixada', 'Emitida'];
 const ORIGENS = ['Cliente', 'CETESB', 'CREA-SP', 'CONDEPHAAT', 'Prefeitura Municipal de Guarujá', 'Prefeitura Municipal de Santos', 'DVTR-3', 'Ministério Público'];
+// material técnico produzido pela Triunfo: número e nome do arquivo automáticos (DD_NNAA_COD_ASSUNTO_RX)
+const TIPOS_MATERIAL = [['CE', 'Correspondência Externa'], ['IT', 'Informação Técnica'], ['NT', 'Nota Técnica'],
+  ['ET', 'Estudo Técnico'], ['PT', 'Parecer Técnico'], ['RV', 'Relatório de Vistoria'], ['RT', 'Relatório Técnico'],
+  ['MC', 'Material Cartográfico'], ['PLT', 'Plano de Trabalho']];
+// mesma regra da função texto_arquivo do banco
+const textoArquivo = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+  .replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const dois = (n) => String(n).padStart(2, '0');
+function nomeArquivo({ tipo, seq, ano, cod, assunto, rev }) {
+  return [tipo, dois(seq) + dois(ano % 100), textoArquivo(cod), textoArquivo(assunto), 'R' + (rev || 0)].filter(Boolean).join('_');
+}
+const copiar = (txt) => { navigator.clipboard?.writeText(txt); aviso('Copiado: ' + txt); };
 const PERIODICIDADES = ['Semanal', 'Quinzenal', 'Mensal', 'Bimestral', 'Semestral', 'Nenhuma'];
 
 // mesma regra da função calcula_proxima_verificacao do banco (só para mostrar enquanto edita)
@@ -570,11 +582,31 @@ async function abaProcessos(el, ctx) {
     return true;
   }
 
+  // nova revisão: mesmo número, revisão seguinte (o banco calcula), data de hoje
+  async function novaRevisao(p, fechar) {
+    if (!(await confirmar(`Criar uma nova revisão de ${p.referencia}? O número continua o mesmo e a revisão sobe (R${p.doc_revisao + 1}).`))) return;
+    const copia = { ...p };
+    ['id', 'criado_em', 'processo_acesso', 'referencia', 'nome_arquivo', 'doc_revisao', 'proxima_verificacao'].forEach((k) => delete copia[k]);
+    copia.doc_revisao_data = new Date().toLocaleDateString('sv-SE');
+    const nova = await q(sb.from('processo').insert(copia).select('id, nome_arquivo').single());
+    const a = p.processo_acesso;
+    if (a && (a.plataforma || a.login || a.senha)) await q(sb.from('processo_acesso').upsert({ processo_id: nova.id, plataforma: a.plataforma, login: a.login, senha: a.senha }));
+    aviso('Nova revisão criada: ' + nova.nome_arquivo); fechar(); recarregar();
+  }
+
   function editar(p) {
     const a = p?.processo_acesso || {};
+    const numerado = p?.doc_seq != null;
     let fechar;
     const form = formulario([
       { k: 'natureza', rotulo: 'Tipo', tipo: 'opcoes', opcoes: TIPOS_DOC, obrig: true, numerico: false, padrao: 'Documento' },
+      { k: 'doc_tipo', rotulo: 'Tipo do material', tipo: 'opcoes', numerico: false, opcoes: TIPOS_MATERIAL.map(([c, n]) => [c, `${c} - ${n}`]),
+        ajuda: numerado ? 'O número já foi dado e não muda. Para outra versão, use "Nova revisão".' : 'Para material técnico da Triunfo: o sistema dá o número e o nome do arquivo ao salvar.' },
+      { k: 'doc_assunto', rotulo: 'Assunto no nome do arquivo', ajuda: 'Palavras-chave curtas. Ex.: "laudo complementar" vira LAUDO-COMPLEMENTAR.' },
+      { k: 'doc_cod', rotulo: 'Código do cliente', desativado: numerado || !!os.cliente_codigo,
+        ajuda: os.cliente_codigo ? 'Vem do cadastro do cliente.' : 'O cliente ainda não tem código. Digite (ex.: HIPERCON) e ele fica salvo no cadastro do cliente.' },
+      { k: 'doc_revisao_data', rotulo: 'Data da revisão', tipo: 'data', padrao: new Date().toLocaleDateString('sv-SE') },
+      { k: 'nome_arquivo', rotulo: 'Nome do arquivo', desativado: true, largura: 2 },
       { k: 'art_baixada', rotulo: 'ART baixada', tipo: 'marcar', padrao: false,
         ajuda: 'Enquanto não for marcada, a OS fica com pendência quando o serviço terminar (técnico e comercial).' },
       { k: 'instituicao', rotulo: 'Origem', obrig: true, sugestoes: ORIGENS, ajuda: 'Escolha na lista (ex.: Cliente, CETESB) ou digite outra.' },
@@ -592,16 +624,26 @@ async function abaProcessos(el, ctx) {
       { k: 'plataforma', rotulo: 'Plataforma / site', largura: 2 },
       { k: 'login', rotulo: 'Login' },
       { k: 'senha', rotulo: 'Senha', tipo: 'senha' },
-    ], { ...p, ...a }, {
+    ], { ...p, ...a, doc_cod: p?.doc_cod || os.cliente_codigo || '' }, {
       aoSalvar: async (d) => {
         if (d.natureza !== 'ART') d.art_baixada = false;
+        if (d.natureza !== 'Documento' && !numerado) { d.doc_tipo = null; d.doc_assunto = null; d.doc_revisao_data = null; }
+        const cod = d.doc_cod; delete d.doc_cod;
+        if (d.doc_tipo && !numerado) {
+          if (!d.doc_assunto) return aviso('Preencha o assunto do nome do arquivo.', 'erro');
+          if (!os.cliente_codigo) {
+            if (!cod) return aviso('Preencha o código do cliente.', 'erro');
+            os.cliente_codigo = await q(sb.rpc('definir_codigo_cliente', { p_os: os.id, p_codigo: cod }));
+          }
+        }
         const acesso = { plataforma: d.plataforma, login: d.login, senha: d.senha };
         delete d.plataforma; delete d.login; delete d.senha;
         let pid = p?.id;
         if (pid) await q(sb.from('processo').update(d).eq('id', pid));
         else pid = (await q(sb.from('processo').insert({ ...d, os_id: os.id }).select('id').single())).id;
         await q(sb.from('processo_acesso').upsert({ processo_id: pid, ...acesso }));
-        aviso('Salvo.'); fechar(); recarregar();
+        const salvo = d.doc_tipo ? await q(sb.from('processo').select('referencia, nome_arquivo').eq('id', pid).single()) : null;
+        aviso(salvo?.nome_arquivo ? `Salvo: ${salvo.referencia}. Nome do arquivo: ${salvo.nome_arquivo}` : 'Salvo.'); fechar(); recarregar();
       },
       aoExcluir: p ? async () => { if (await excluir(p)) fechar(); } : null,
     });
@@ -616,6 +658,49 @@ async function abaProcessos(el, ctx) {
     const campoArt = form.ctrls.art_baixada.closest('.campo');
     const mostrarArt = () => { campoArt.hidden = form.ctrls.natureza.value !== 'ART'; };
     form.ctrls.natureza.addEventListener('change', mostrarArt); mostrarArt();
+
+    // material técnico: mostra os campos só para Tipo = Documento e monta a prévia do número/nome
+    const c = form.ctrls;
+    const camposDoc = ['doc_tipo', 'doc_assunto', 'doc_cod', 'doc_revisao_data', 'nome_arquivo'].map((k) => c[k].closest('.campo'));
+    if (numerado) c.doc_tipo.disabled = true;
+    const btnCopiar = h('button', { type: 'button', class: 'btn pequeno', onclick: () => c.nome_arquivo.value && copiar(c.nome_arquivo.value) }, 'Copiar nome');
+    const caixaNome = h('div', { style: 'display:flex;gap:.5rem;align-items:center' });
+    c.nome_arquivo.replaceWith(caixaNome); caixaNome.append(c.nome_arquivo, btnCopiar);
+    c.nome_arquivo.style.flex = '1';
+    let previsto = null, mostrandoPrevisto = false;
+    const ajudaRef = c.referencia.closest('.campo').querySelector('small');
+    const ajudaOriginal = ajudaRef.textContent;
+    const ano = numerado ? p.doc_ano : new Date().getFullYear();
+    const montar = () => {
+      const tipo = c.doc_tipo.value;
+      const seq = numerado ? p.doc_seq : previsto;
+      c.nome_arquivo.value = tipo && seq ? nomeArquivo({ tipo, seq, ano, cod: c.doc_cod.value, assunto: c.doc_assunto.value, rev: numerado ? p.doc_revisao : 0 }) : '';
+      if (tipo && !numerado) {
+        c.referencia.value = seq ? `${tipo} ${dois(seq)}/${dois(ano % 100)}` : '';
+        c.referencia.disabled = true; mostrandoPrevisto = true;
+        ajudaRef.textContent = 'Número previsto; fica definido ao salvar.';
+      } else if (!numerado && mostrandoPrevisto) {
+        c.referencia.value = ''; c.referencia.disabled = false; mostrandoPrevisto = false; ajudaRef.textContent = ajudaOriginal;
+      }
+    };
+    const mostrarDoc = () => {
+      const doc = c.natureza.value === 'Documento' || numerado;
+      if (!doc && c.doc_tipo.value) { c.doc_tipo.value = ''; previsto = null; montar(); }
+      camposDoc.forEach((x, i) => { x.hidden = !doc || (i > 0 && !c.doc_tipo.value); });
+      if (numerado) c.referencia.disabled = true;
+    };
+    c.doc_tipo.addEventListener('change', async () => {
+      previsto = c.doc_tipo.value ? await q(sb.rpc('doc_proximo_numero', { p_tipo: c.doc_tipo.value })) : null;
+      if (c.doc_tipo.value && !c.instituicao.value) c.instituicao.value = 'Triunfo';
+      mostrarDoc(); montar();
+    });
+    c.natureza.addEventListener('change', mostrarDoc);
+    c.doc_assunto.addEventListener('input', montar);
+    c.doc_cod.addEventListener('input', montar);
+    mostrarDoc(); montar();
+    if (numerado) {
+      form.querySelector('.acoes').prepend(h('button', { type: 'button', class: 'btn', onclick: () => novaRevisao(p, fechar) }, `Nova revisão (R${p.doc_revisao + 1})`));
+    }
     fechar = abrirJanela(p ? 'Alterar documento/processo' : 'Incluir documento/processo', form, { largo: true });
   }
 
@@ -633,7 +718,9 @@ async function abaProcessos(el, ctx) {
     const a = p.processo_acesso || {};
     const item = (r, v) => v ? [h('dt', {}, r), h('dd', {}, v)] : null;
     abrirJanela(`${p.natureza || 'Processo'} ${p.referencia || ''}`, h('dl', { class: 'detalhes' },
-      item('Origem', p.instituicao), item('Número', p.referencia), item('Data', fmtData(p.data_abertura)), item('Assunto', p.objetivo),
+      item('Origem', p.instituicao), item('Número', p.referencia),
+      item('Nome do arquivo', p.nome_arquivo ? h('span', {}, p.nome_arquivo, ' ', h('button', { class: 'btn-link', onclick: () => copiar(p.nome_arquivo) }, 'copiar')) : null),
+      item('Revisão', p.doc_tipo ? `R${p.doc_revisao} em ${fmtData(p.doc_revisao_data)}` : null), item('Data', fmtData(p.data_abertura)), item('Assunto', p.objetivo),
       item('ART baixada', p.natureza === 'ART' ? (p.art_baixada ? 'Sim' : 'Não') : null),
       item('Meio', p.tipo), item('Verificado em', fmtData(p.verificado_em)), item('Regularidade', p.periodicidade !== 'Nenhuma' ? p.periodicidade : null),
       item('Próxima verificação', fmtData(p.proxima_verificacao)), item('Situação', p.status), item('Detalhamento da situação', p.situacao ? h('span', { class: 'pre' }, p.situacao) : null),
@@ -648,7 +735,11 @@ async function abaProcessos(el, ctx) {
         ? h('span', { class: 'nowrap' }, etiqueta('ART'), ' ', h('small', { class: p.art_baixada ? 'txt-cinza' : 'txt-vermelho' }, p.art_baixada ? 'baixada' : 'não baixada'))
         : etiqueta(p.natureza) },
       { rotulo: 'Origem', k: 'instituicao' },
-      { rotulo: 'Número', k: 'referencia' },
+      { rotulo: 'Número', k: 'referencia', f: (p) => p.nome_arquivo
+        ? [h('span', { class: 'nowrap' }, p.referencia, ' ', h('small', {}, 'R' + p.doc_revisao)),
+          h('small', { class: 'bloco' }, p.nome_arquivo, ' ', h('button', { type: 'button', class: 'btn-link', title: 'Copiar o nome do arquivo',
+            onclick: (e) => { e.stopPropagation(); copiar(p.nome_arquivo); } }, 'copiar'))]
+        : (p.referencia || '') },
       { rotulo: 'Data', f: (p) => fmtData(p.data_abertura), ord: (p) => p.data_abertura },
       { rotulo: 'Assunto', k: 'objetivo', classe: 'texto' },
       { rotulo: 'Verificado em', f: (p) => fmtData(p.verificado_em), ord: (p) => p.verificado_em },
