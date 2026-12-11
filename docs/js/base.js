@@ -106,6 +106,7 @@ export async function carregarListas() {
     os_categoria: sb.from('os_categoria').select('*').order('descricao'),
     os_subcategoria: sb.from('os_subcategoria').select('*').order('descricao'),
     atividade_padrao: sb.from('atividade_padrao').select('*').order('ordem').order('id'),
+    recesso: sb.from('recesso').select('*').order('data_inicio'),
   };
   const res = await Promise.all(Object.values(tabelas));
   Object.keys(tabelas).forEach((k, i) => { st.listas[k] = res[i].data || []; });

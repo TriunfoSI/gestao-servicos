@@ -1,5 +1,8 @@
-// Dias úteis do cronograma: sem sábado, domingo e feriados (nacionais, estadual de SP e de Santos).
+// Dias úteis do cronograma: sem sábado, domingo, feriados (nacionais, estadual de SP e de Santos)
+// e recessos cadastrados em Cadastros > Recessos.
 // Datas sempre no formato 'AAAA-MM-DD'.
+
+import { st } from './base.js';
 
 const iso = (d) => d.toLocaleDateString('sv-SE');
 const data = (s) => new Date(s + 'T12:00:00');
@@ -32,7 +35,9 @@ export function feriados(ano) {
   return lista;
 }
 
-export const nomeFeriado = (s) => s ? feriados(Number(s.slice(0, 4))).get(s) : null;
+const recesso = (s) => (st.listas.recesso || []).find((r) => r.data_inicio <= s && s <= r.data_fim);
+// nome do feriado ou do recesso naquele dia (ou null)
+export const nomeFeriado = (s) => s ? (feriados(Number(s.slice(0, 4))).get(s) || recesso(s)?.descricao || null) : null;
 export function ehDiaUtil(s) {
   const dia = data(s).getDay();
   return dia !== 0 && dia !== 6 && !nomeFeriado(s);

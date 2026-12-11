@@ -1,6 +1,7 @@
 import { secaoValoresReferencia } from './medicoes.js';
 import { sugerirPalavras, textoPalavras, listaPalavras } from '../palavras-chave.js';
-import { sb, st, h, limpar, q, tabela, editarRegistro, botao, secao, carregarListas, NOME_PERFIL, etiqueta, abrirJanela, aviso, fmtData, hoje, somarDiasUteis } from '../base.js';
+import { sb, st, h, limpar, q, tabela, editarRegistro, botao, secao, carregarListas, NOME_PERFIL, etiqueta, abrirJanela, aviso, fmtData, hoje } from '../base.js';
+import { proximoUtil, somarUteis, terminoPorDuracao } from '../dias-uteis.js';
 
 const LISTAS = [
   ['servico', 'Serviços (catálogo do escopo)', [{ k: 'descricao', rotulo: 'Serviço', obrig: true, largura: 2 }, { k: 'area', rotulo: 'Área' },
@@ -174,6 +175,7 @@ export async function paginaCadastros(el, aba) {
       ], equipe, { aoClicar: editarPessoa })),
     secaoCategorias,
     secaoAtividades,
+    secaoRecessos(recarregar),
     await secaoValoresReferencia(recarregar),
     LISTAS.map(([t, titulo, campos], i) => h('details', { class: 'secao recolhivel' }, h('summary', {}, titulo, ' ', h('span', { class: 'contador' }, listas[i].length)),
       h('div', { class: 'acoes esquerda' }, botao('Incluir', () => sugerirNoServico(t, editarRegistro({ titulo: 'item', tabela: t, campos: [...campos, { k: 'ativo', rotulo: 'Ativo', tipo: 'marcar', padrao: true }], depois: recarregar })))),
@@ -187,14 +189,13 @@ export function montarCronogramaPadrao(ativs, categoriaId, subcategoriaId, inici
   const lista = ativs.filter((a) => a.ativo && (a.categoria_id == null
       || (a.categoria_id === categoriaId && (a.subcategoria_id == null || a.subcategoria_id === subcategoriaId))))
     .sort((a, b) => a.ordem - b.ordem || a.id - b.id);
-  let proximo = inicio;
-  while ([0, 6].includes(new Date(proximo + 'T12:00:00').getDay())) proximo = somarDiasUteis(proximo, 1, false);
+  let proximo = proximoUtil(inicio);
   let anterior = null;
   return lista.map((a) => {
     const ini = a.junto_anterior && anterior ? anterior : proximo;
-    const fim = a.duracao_dias > 1 ? somarDiasUteis(ini, a.duracao_dias - 1, true) : ini;
+    const fim = terminoPorDuracao(ini, a.duracao_dias);
     anterior = ini;
-    const depois = somarDiasUteis(fim, 1, true);
+    const depois = somarUteis(fim, 1);
     if (depois > proximo) proximo = depois;
     return { ...a, data_inicio: ini, data_termino: fim };
   });
@@ -223,4 +224,24 @@ function previaCronograma(ativs, cats, subs) {
       ], linhas, { vazio: 'Nenhuma atividade.' }));
   });
   return h('div', { class: 'previa-cronograma' }, sel, saida);
+}
+
+// Recessos: períodos sem expediente que o cronograma não conta como dia útil (como os feriados)
+function secaoRecessos(recarregar) {
+  const lista = [...(st.listas.recesso || [])].sort((a, b) => b.data_inicio.localeCompare(a.data_inicio));
+  const editar = (r) => editarRegistro({ titulo: 'recesso', tabela: 'recesso', registro: r, depois: recarregar,
+    campos: [
+      { k: 'descricao', rotulo: 'Descrição', obrig: true, largura: 2 },
+      { k: 'data_inicio', rotulo: 'De', tipo: 'data', obrig: true },
+      { k: 'data_fim', rotulo: 'Até', tipo: 'data', obrig: true },
+    ] });
+  return h('details', { class: 'secao recolhivel' },
+    h('summary', {}, 'Recessos (sem expediente) ', h('span', { class: 'contador' }, lista.length)),
+    h('p', { class: 'ajuda' }, 'Dias de recesso não contam como dia útil no cronograma, assim como sábados, domingos e feriados.'),
+    h('div', { class: 'acoes esquerda' }, botao('Incluir recesso', () => editar(null))),
+    tabela([
+      { rotulo: 'Descrição', k: 'descricao', classe: 'texto' },
+      { rotulo: 'De', f: (r) => fmtData(r.data_inicio), ord: (r) => r.data_inicio },
+      { rotulo: 'Até', f: (r) => fmtData(r.data_fim), ord: (r) => r.data_fim },
+    ], lista, { aoClicar: editar, vazio: 'Nenhum recesso cadastrado.' }));
 }
