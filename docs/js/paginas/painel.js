@@ -33,10 +33,10 @@ function motivos(o) {
     itens.length > mostrar.length ? h('div', { class: 'txt-cinza' }, `+ ${itens.length - mostrar.length} outros`) : null);
 }
 
-// Tabela das OS com linhas retráteis: clicar na linha mostra/esconde "O que vence"
+// Tabela das OS com linhas retráteis: clicar na linha mostra/esconde "O que vence" (sem coluna Resp., para sobrar espaço ao cliente)
 function tabelaOs(oss, soMeu, vazio) {
   if (!oss.length) return h('p', { class: 'vazio' }, vazio);
-  const ncol = soMeu ? 3 : 4;
+  const ncol = 3;
   const corpo = h('tbody');
   for (const o of oss) {
     const detalhe = h('tr', { class: 'detalhe-os', hidden: true },
@@ -48,11 +48,10 @@ function tabelaOs(oss, soMeu, vazio) {
       onkeydown: (e) => { if (e.key === 'Enter') alternar(); } },
       h('td', { 'data-rotulo': 'OS', class: 'nowrap' }, seta, ' ', o.os_numero || '—'),
       h('td', { 'data-rotulo': 'Cliente', class: 'texto' }, h('div', { class: 'resumo-3' }, o.cliente_curto || '')),
-      soMeu ? null : h('td', { 'data-rotulo': 'Resp.' }, o.responsavel_iniciais || ''),
       h('td', { 'data-rotulo': 'Situação' }, etqSituacao(o.situacao))), detalhe);
   }
   return h('div', { class: 'tabela-rolagem' }, h('table', { class: 'tabela clicavel tabela-os' },
-    h('thead', {}, h('tr', {}, h('th', {}, 'OS'), h('th', {}, 'Cliente'), soMeu ? null : h('th', { class: 'col-resp' }, 'Resp.'), h('th', { class: 'col-sit' }, 'Situação'))),
+    h('thead', {}, h('tr', {}, h('th', {}, 'OS'), h('th', {}, 'Cliente'), h('th', { class: 'col-sit' }, 'Situação'))),
     corpo));
 }
 
