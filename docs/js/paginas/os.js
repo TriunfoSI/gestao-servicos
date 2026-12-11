@@ -561,6 +561,15 @@ async function abaProcessos(el, ctx) {
   const linhas = await q(sb.from('processo').select('*, processo_acesso(*)').eq('os_id', os.id).order('data_abertura', { nullsFirst: false }));
   const recarregar = ctx.recarregar;   // recarrega a OS toda (o aviso de ART pendente fica no topo)
 
+  // exclui com confirmação (usado no cadastro e no botão da linha)
+  async function excluir(p) {
+    const nome = [p.natureza, p.referencia].filter(Boolean).join(' ') || 'este registro';
+    if (!(await confirmar(`Excluir ${nome} e seus dados de acesso?`))) return false;
+    await q(sb.from('processo').delete().eq('id', p.id));
+    aviso('Excluído.'); recarregar();
+    return true;
+  }
+
   function editar(p) {
     const a = p?.processo_acesso || {};
     let fechar;
@@ -594,10 +603,7 @@ async function abaProcessos(el, ctx) {
         await q(sb.from('processo_acesso').upsert({ processo_id: pid, ...acesso }));
         aviso('Salvo.'); fechar(); recarregar();
       },
-      aoExcluir: p ? async () => {
-        if (!(await confirmar('Excluir este registro e seus dados de acesso?'))) return;
-        await q(sb.from('processo').delete().eq('id', p.id)); fechar(); recarregar();
-      } : null,
+      aoExcluir: p ? async () => { if (await excluir(p)) fechar(); } : null,
     });
     // ao mudar a situação, sugere a data de hoje em "Verificado em"
     const atualizarProxima = () => { form.ctrls.proxima_verificacao.value = proximaVerificacao(form.ctrls.verificado_em.value, form.ctrls.periodicidade.value) || ''; };
@@ -648,7 +654,9 @@ async function abaProcessos(el, ctx) {
       { rotulo: 'Verificado em', f: (p) => fmtData(p.verificado_em), ord: (p) => p.verificado_em },
       { rotulo: 'Situação', k: 'status', f: (p) => etiqueta(p.status) },
       { rotulo: 'Detalhamento da situação', k: 'situacao', classe: 'texto', f: (p) => h('span', { class: 'pre' }, p.situacao || '') },
-    ], linhas, { aoClicar: podeEditar ? editar : ver, vazio: 'Nenhum documento ou processo cadastrado.' })));
+      podeEditar ? { rotulo: '', f: (p) => h('button', { type: 'button', class: 'btn-link perigo', title: 'Excluir este documento/processo',
+        onclick: (e) => { e.stopPropagation(); excluir(p); } }, 'Excluir') } : null,
+    ].filter(Boolean), linhas, { aoClicar: podeEditar ? editar : ver, vazio: 'Nenhum documento ou processo cadastrado.' })));
 }
 
 // ------------------------------------------------------------------ Produtos técnicos (cadastro com link do Dropbox)
