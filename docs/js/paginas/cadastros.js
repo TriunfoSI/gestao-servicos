@@ -148,7 +148,7 @@ export async function paginaCadastros(el, aba) {
   const grupos = [[null, 'Geral (todas as OS)'], ...cats.map((c) => [c.id, c.descricao])];
   const secaoAtividades = h('details', { class: 'secao recolhivel', open: true },
     h('summary', {}, 'Atividades do cronograma ', h('span', { class: 'contador' }, ativs.length)),
-    h('p', { class: 'ajuda' }, 'Quando a OS recebe uma categoria, o sistema monta um cronograma preliminar com as atividades Gerais + as da categoria (e da subcategoria), na ordem abaixo e com a duração informada. Depois o técnico confere e valida. Clique numa atividade para alterar.'),
+    h('p', { class: 'ajuda' }, 'Quando uma OS nova (da 30/2026 em diante) recebe uma categoria, o sistema monta um cronograma preliminar com as atividades Gerais + as da categoria (e da subcategoria), na ordem abaixo e com a duração informada. Depois o técnico confere e valida. Clique numa atividade para alterar.'),
     previaCronograma(ativs, cats, subs),
     grupos.map(([cid, titulo]) => {
       const lista = ativs.filter((a) => (a.categoria_id ?? null) === cid);
