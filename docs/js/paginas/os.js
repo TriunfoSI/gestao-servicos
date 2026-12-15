@@ -684,7 +684,7 @@ async function abaProcessos(el, ctx) {
       }
     };
     const mostrarDoc = () => {
-      const doc = c.natureza.value === 'Documento' || numerado;
+      const doc = numerado;   // número novo agora só em Produtos técnicos; aqui só mostra os já numerados
       if (!doc && c.doc_tipo.value) { c.doc_tipo.value = ''; previsto = null; montar(); }
       camposDoc.forEach((x, i) => { x.hidden = !doc || (i > 0 && !c.doc_tipo.value); });
       if (numerado) c.referencia.disabled = true;
@@ -751,21 +751,43 @@ async function abaProcessos(el, ctx) {
 }
 
 // ------------------------------------------------------------------ Produtos técnicos (cadastro com link do Dropbox)
-export function editarProdutoTecnico(registro, osId, depois) {
-  const form = editarRegistro({ titulo: 'produto técnico', tabela: 'produto_final', registro, depois,
-    extras: registro ? {} : { os_id: osId },
+export function editarProdutoTecnico(registro, os, depois) {
+  const numerado = registro?.doc_seq != null;
+  const hoje = new Date().toLocaleDateString('sv-SE');
+  const siglaDe = (id) => st.listas.tipo_produto_tecnico.find((t) => String(t.id) === String(id))?.sigla || null;
+  const form = editarRegistro({ titulo: 'produto técnico', tabela: 'produto_final', registro: registro ? { ...registro, doc_cod: registro.doc_cod || os.cliente_codigo || '' } : { doc_cod: os.cliente_codigo || '' }, depois,
+    extras: registro ? {} : { os_id: os.id },
     campos: [
-      { k: 'tipo_id', rotulo: 'Tipo do produto técnico', tipo: 'opcoes', opcoes: () => opcoesLista('tipo_produto_tecnico'), obrig: true },
-      { k: 'numero', rotulo: 'Número / versão', ajuda: 'Ex.: PT 012/2026 rev. 1' },
+      { k: 'tipo_id', rotulo: 'Tipo do produto técnico', tipo: 'opcoes', opcoes: () => opcoesLista('tipo_produto_tecnico', (t) => t.sigla ? `${t.sigla} - ${t.descricao}` : t.descricao), obrig: true },
+      { k: 'numero', rotulo: 'Número', ajuda: 'Ex.: PT 012/2026 rev. 1' },
+      { k: 'doc_assunto', rotulo: 'Assunto no nome do arquivo', ajuda: 'Palavras-chave curtas. Ex.: "laudo complementar" vira LAUDO-COMPLEMENTAR.' },
+      { k: 'doc_cod', rotulo: 'Código do cliente', desativado: numerado || !!os.cliente_codigo,
+        ajuda: os.cliente_codigo ? 'Vem do cadastro do cliente.' : 'O cliente ainda não tem código. Digite (ex.: HIPERCON) e ele fica salvo no cadastro do cliente.' },
+      { k: 'nome_arquivo', rotulo: 'Nome do arquivo', desativado: true, largura: 2 },
       { k: 'nome', rotulo: 'Título do produto', obrig: true, largura: 2 },
-      { k: 'data_elaboracao', rotulo: 'Data de elaboração / entrega', tipo: 'data', padrao: new Date().toLocaleDateString('sv-SE') },
+      { k: 'data_elaboracao', rotulo: 'Data de elaboração / entrega', tipo: 'data', padrao: hoje },
+      { k: 'doc_revisao_data', rotulo: 'Data da revisão', tipo: 'data', padrao: hoje },
       { k: 'responsavel_id', rotulo: 'Responsável técnico', tipo: 'opcoes', opcoes: opcoesEquipe, padrao: st.eu.id },
       { k: 'dropbox_url', rotulo: 'Link do arquivo no Dropbox', tipo: 'url', largura: 2, ajuda: 'No Dropbox: clique em Compartilhar > Copiar link, e cole aqui.' },
       { k: 'descricao', rotulo: 'Descrição / observação', tipo: 'area', linhas: 3 },
-    ] });
+    ],
+    antesDeSalvar: async (d) => {
+      const cod = d.doc_cod; delete d.doc_cod;
+      if (numerado) { delete d.tipo_id; delete d.numero; return d; }
+      d.doc_tipo = siglaDe(d.tipo_id);
+      if (!d.doc_tipo) { d.doc_assunto = null; d.doc_revisao_data = null; return d; }
+      delete d.numero;
+      if (!d.doc_assunto) { aviso('Preencha o assunto do nome do arquivo.', 'erro'); throw new Error('assunto'); }
+      if (!os.cliente_codigo) {
+        if (!cod) { aviso('Preencha o código do cliente.', 'erro'); throw new Error('codigo'); }
+        os.cliente_codigo = await q(sb.rpc('definir_codigo_cliente', { p_os: os.id, p_codigo: cod }));
+      }
+      return d;
+    } });
+  const c = form.ctrls;
   // incluir um tipo novo sem sair da janela (coordenação)
-  if (eGestor()) {
-    const sel = form.ctrls.tipo_id;
+  if (eGestor() && !numerado) {
+    const sel = c.tipo_id;
     const novo = h('input', { type: 'text', placeholder: 'Novo tipo' });
     const incluir = async () => {
       const txt = novo.value.trim();
@@ -773,10 +795,60 @@ export function editarProdutoTecnico(registro, osId, depois) {
       const existe = st.listas.tipo_produto_tecnico.find((t) => t.descricao.toLowerCase() === txt.toLowerCase());
       const t = existe || await q(sb.from('tipo_produto_tecnico').insert({ descricao: txt }).select('*').single());
       if (!existe) { st.listas.tipo_produto_tecnico.push(t); sel.append(h('option', { value: t.id }, t.descricao)); }
-      sel.value = t.id; novo.value = '';
+      sel.value = t.id; novo.value = ''; sel.dispatchEvent(new Event('change'));
     };
     novo.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); incluir(); } });
     sel.closest('.campo').append(h('div', { class: 'novo-item' }, novo, h('button', { type: 'button', class: 'btn pequeno', onclick: incluir }, '+ Incluir tipo')));
+  }
+
+  // número e nome do arquivo: prévia enquanto preenche (o número fica definido ao salvar)
+  const caixaNome = h('div', { style: 'display:flex;gap:.5rem;align-items:center' });
+  c.nome_arquivo.replaceWith(caixaNome);
+  caixaNome.append(c.nome_arquivo, h('button', { type: 'button', class: 'btn pequeno', onclick: () => c.nome_arquivo.value && copiar(c.nome_arquivo.value) }, 'Copiar nome'));
+  c.nome_arquivo.style.flex = '1';
+  const ajudaNum = c.numero.closest('.campo').querySelector('small');
+  const camposDoc = ['doc_assunto', 'doc_cod', 'nome_arquivo', 'doc_revisao_data'].map((k) => c[k].closest('.campo'));
+  const ano = numerado ? registro.doc_ano : new Date().getFullYear();
+  let previsto = null;
+  const montar = () => {
+    const tipo = numerado ? registro.doc_tipo : siglaDe(c.tipo_id.value);
+    camposDoc.forEach((x) => { x.hidden = !tipo; });
+    const seq = numerado ? registro.doc_seq : previsto;
+    c.nome_arquivo.value = tipo && seq ? nomeArquivo({ tipo, seq, ano, cod: c.doc_cod.value, assunto: c.doc_assunto.value, rev: numerado ? registro.doc_revisao : 0 }) : '';
+    if (numerado) {
+      c.numero.disabled = true; c.tipo_id.disabled = true;
+      ajudaNum.textContent = `Revisão R${registro.doc_revisao}. O número não muda; para outra versão, use "Nova revisão".`;
+    } else if (tipo) {
+      c.numero.value = seq ? `${tipo} ${dois(seq)}/${dois(ano % 100)}` : '';
+      c.numero.disabled = true;
+      ajudaNum.textContent = 'Número previsto; fica definido ao salvar.';
+    } else {
+      if (c.numero.disabled) c.numero.value = '';
+      c.numero.disabled = false;
+      ajudaNum.textContent = 'Este tipo não tem numeração automática. Ex.: PT 012/2026 rev. 1';
+    }
+  };
+  const atualizarPrevisto = async () => {
+    const tipo = siglaDe(c.tipo_id.value);
+    previsto = tipo && !numerado ? await q(sb.rpc('doc_proximo_numero', { p_tipo: tipo })) : null;
+    montar();
+  };
+  c.tipo_id.addEventListener('change', atualizarPrevisto);
+  c.doc_assunto.addEventListener('input', montar);
+  c.doc_cod.addEventListener('input', montar);
+  atualizarPrevisto();
+
+  if (numerado) {
+    form.querySelector('.acoes').prepend(h('button', { type: 'button', class: 'btn', onclick: async () => {
+      if (!(await confirmar(`Criar uma nova revisão de ${registro.numero}? O número continua o mesmo e a revisão sobe (R${registro.doc_revisao + 1}).`))) return;
+      const copia = {};
+      ['os_id', 'tipo_id', 'nome', 'responsavel_id', 'descricao', 'doc_tipo', 'doc_seq', 'doc_ano', 'doc_cod', 'doc_assunto'].forEach((k) => { copia[k] = registro[k]; });
+      copia.data_elaboracao = hoje; copia.doc_revisao_data = hoje;
+      const nova = await q(sb.from('produto_final').insert(copia).select('nome_arquivo').single());
+      aviso('Nova revisão criada: ' + nova.nome_arquivo + '. Cole o link do arquivo novo no Dropbox.');
+      form.closest('.fundo-janela')?.querySelector('.janela-topo .btn-icone')?.click();
+      depois && depois();
+    } }, `Nova revisão (R${registro.doc_revisao + 1})`));
   }
   return form;
 }
@@ -797,17 +869,21 @@ async function abaProdutos(el, ctx) {
     return '';
   };
   limpar(el, secao('Produtos técnicos',
-    podeEditar ? botao('Incluir produto técnico', () => editarProdutoTecnico(null, os.id, recarregar), 'primario') : null,
+    podeEditar ? botao('Incluir produto técnico', () => editarProdutoTecnico(null, os, recarregar), 'primario') : null,
     h('p', { class: 'ajuda' }, 'Cadastre os produtos técnicos elaborados nesta OS. O arquivo fica no Dropbox: aqui guardamos só o link',
       os.dropbox_url ? [' (', h('a', { href: os.dropbox_url, target: '_blank', rel: 'noopener' }, 'pasta da OS'), ').'] : '.'),
     tabela([
       { rotulo: 'Tipo', k: 'tipo' },
-      { rotulo: 'Número', k: 'numero' },
+      { rotulo: 'Número', k: 'numero', f: (p) => p.nome_arquivo
+        ? [h('span', { class: 'nowrap' }, p.numero, ' ', h('small', {}, 'R' + p.doc_revisao)),
+          h('small', { class: 'bloco' }, p.nome_arquivo, ' ', h('button', { type: 'button', class: 'btn-link', title: 'Copiar o nome do arquivo',
+            onclick: (e) => { e.stopPropagation(); copiar(p.nome_arquivo); } }, 'copiar'))]
+        : (p.numero || '') },
       { rotulo: 'Título', k: 'nome', classe: 'texto' },
       { rotulo: 'Data', f: (p) => fmtData(p.data_elaboracao), ord: (p) => p.data_elaboracao },
       { rotulo: 'Responsável', k: 'responsavel_iniciais' },
       { rotulo: 'Arquivo', f: abrir },
-    ], linhas, { aoClicar: podeEditar ? (p) => editarProdutoTecnico(p, os.id, recarregar) : null, vazio: 'Nenhum produto técnico cadastrado.' })));
+    ], linhas, { aoClicar: podeEditar ? (p) => editarProdutoTecnico(p, os, recarregar) : null, vazio: 'Nenhum produto técnico cadastrado.' })));
 }
 
 // ------------------------------------------------------------------ Link do cliente
