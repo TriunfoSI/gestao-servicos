@@ -125,7 +125,9 @@ export async function paginaPainel(el) {
   let tarefasQ = sb.from('v_tarefa').select('*').neq('situacao', 'Cancelada')
     .or(`situacao.neq.Concluída,data_atendimento.gte.${ha15dias}`)
     .order('prioridade_ordem').order('prazo', { nullsFirst: false });
-  if (soMeu || fin) tarefasQ = tarefasQ.eq('responsavel_id', meuId);
+  // todos os perfis (inclusive Coordenação/Diretoria) veem no Início só as tarefas de que são responsáveis;
+  // a lista completa continua na página Tarefas
+  tarefasQ = tarefasQ.eq('responsavel_id', meuId);
   // pedidos de apoio técnico que eu fiz e já foram respondidos ("Retorno recebido")
   const retornosQ = sb.from('v_tarefa').select('*').eq('solicitante_id', meuId).eq('situacao', 'Respondida').order('respondido_em');
 
@@ -201,7 +203,7 @@ export async function paginaPainel(el) {
     cartao(soMeu ? 'Minhas OS ativas' : 'OS ativas', ativas.length, `contrato não encerrado · ${paralisadas.length} paralisadas`, 'azul', '#/os'),
     cartao('Prazos a vencer', em10dias.length, `nos próximos 10 dias · ${vencidos.length} vencidos`, em10dias.length ? 'amarelo' : '', '#/prazos'),
     cartaoPendencias,
-    cartao(soMeu ? 'Minhas tarefas' : 'Tarefas abertas', tarefas.length, `${altas.length} de prioridade alta`, '', '#/tarefas'),
+    cartao('Minhas tarefas', tarefas.length, `${altas.length} de prioridade alta`, '', '#/tarefas'),
   );
 
   // ------------------------------------------------ quadros Prazos e Tarefas
@@ -250,7 +252,7 @@ export async function paginaPainel(el) {
       quadro(soMeu ? 'Minhas OS' : fin ? 'OS com pendência comercial' : 'Ordens de serviço', tituloOs, '#/os', caixaOs),
       quadro('Prazos', h('small', {}, ` · ${aVencer.length} a vencer, ${vencidos.length} vencidos`), '#/prazos',
         h('div', { class: 'caixa-rolagem prazos-inicio' }, tabela(colPrazo, [...aVencer, ...vencidos, ...prazos.filter((p) => p.situacao === 'Sem data')], { vazio: fin ? 'Nenhuma parcela ou prazo do financeiro em aberto.' : 'Nenhum prazo em aberto.' }))),
-      quadro(soMeu || fin ? 'Minhas tarefas' : 'Tarefas', h('small', {}, ` · ${tarefas.length} abertas, ${concluidas.length} concluídas (15 dias)`), '#/tarefas',
-        h('div', { class: 'caixa-rolagem' }, tabelaTarefas([...tarefas, ...concluidas], soMeu || fin, () => paginaPainel(el))))),
+      quadro('Minhas tarefas', h('small', {}, ` · ${tarefas.length} abertas, ${concluidas.length} concluídas (15 dias)`), '#/tarefas',
+        h('div', { class: 'caixa-rolagem' }, tabelaTarefas([...tarefas, ...concluidas], true, () => paginaPainel(el))))),
   );
 }
