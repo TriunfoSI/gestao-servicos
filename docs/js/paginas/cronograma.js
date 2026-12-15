@@ -128,21 +128,33 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
       : h('p', { class: 'vazio' }, eGestor() ? 'Nenhuma atividade cadastrada para esta categoria. Cadastre em Cadastros > Atividades do cronograma.' : 'Nenhuma atividade cadastrada para esta categoria.'));
   }
 
-  // ---- gerar no prazo: data inicial + prazo (dias úteis ou corridos); as atividades do modelo
-  // são distribuídas nesse período, proporcional à duração do cadastro
+  // ---- gerar no prazo: data inicial + prazo (dias úteis, dias corridos ou a data final);
+  // as atividades do modelo são distribuídas nesse período, proporcional à duração do cadastro
   const iniPrazo = h('input', { type: 'date' });
   const diasPrazo = h('input', { type: 'number', min: 1, step: 1, class: 'curto', placeholder: 'dias' });
-  const tipoPrazo = h('select', {}, h('option', { value: 'uteis' }, 'Dias úteis'), h('option', { value: 'corridos' }, 'Dias corridos'));
+  const fimPrazo = h('input', { type: 'date', title: 'Data final do prazo' });
+  const tipoPrazo = h('select', {}, h('option', { value: 'uteis' }, 'Dias úteis'), h('option', { value: 'corridos' }, 'Dias corridos'),
+    h('option', { value: 'data' }, 'Data final'));
   const infoPrazo = h('span', { class: 'txt-cinza' });
-  const finalPrazo = () => iniPrazo.value && Number(diasPrazo.value) > 0 ? dataFinalPrazo(iniPrazo.value, Number(diasPrazo.value), tipoPrazo.value) : null;
-  const mostrarPrazo = () => {
-    const f = finalPrazo();
-    limpar(infoPrazo, f ? `Início ${fmtData(proximoUtil(iniPrazo.value))} · data final ${fmtData(f)} · ${contarUteis(proximoUtil(iniPrazo.value), f)} dia(s) útil(eis)` : '');
+  const porData = () => tipoPrazo.value === 'data';
+  // data final informada: se cair em dia não útil, volta para o dia útil anterior (regra conservadora)
+  const finalPrazo = () => {
+    if (!iniPrazo.value) return null;
+    if (porData()) return fimPrazo.value && fimPrazo.value >= iniPrazo.value ? anteriorUtil(fimPrazo.value) : null;
+    return Number(diasPrazo.value) > 0 ? dataFinalPrazo(iniPrazo.value, Number(diasPrazo.value), tipoPrazo.value) : null;
   };
-  [iniPrazo, diasPrazo, tipoPrazo].forEach((e) => e.addEventListener('input', mostrarPrazo));
+  const mostrarPrazo = () => {
+    diasPrazo.hidden = porData(); fimPrazo.hidden = !porData();
+    const f = finalPrazo();
+    limpar(infoPrazo, f && f >= proximoUtil(iniPrazo.value)
+      ? `Início ${fmtData(proximoUtil(iniPrazo.value))} · data final ${fmtData(f)} · ${contarUteis(proximoUtil(iniPrazo.value), f)} dia(s) útil(eis)` : '');
+  };
+  [iniPrazo, diasPrazo, fimPrazo, tipoPrazo].forEach((e) => e.addEventListener('input', mostrarPrazo));
+  mostrarPrazo();
   function distribuir() {
     const f = finalPrazo();
-    if (!f) return aviso('Informe a data inicial e o prazo em dias.', 'erro');
+    if (!f) return aviso(porData() ? 'Informe a data inicial e a data final (depois da inicial).' : 'Informe a data inicial e o prazo em dias.', 'erro');
+    if (f < proximoUtil(iniPrazo.value)) return aviso('Não há dia útil entre a data inicial e a data final.', 'erro');
     // preliminares ainda não iniciadas (montadas automaticamente) saem e são refeitas no prazo
     linhas = linhas.filter((l) => {
       const auto = l.preliminar && l.situacao === 'Não iniciada' && l.atividade_id;
@@ -225,7 +237,7 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
     h('div', { class: 'prazo-cronograma' },
       h('strong', {}, 'Gerar no prazo do contrato'),
       h('div', { class: 'linha-prazo' },
-        h('label', {}, 'Data inicial ', iniPrazo), h('label', {}, 'Prazo ', diasPrazo), h('label', {}, tipoPrazo),
+        h('label', {}, 'Data inicial ', iniPrazo), h('label', {}, 'Prazo ', tipoPrazo, diasPrazo, fimPrazo),
         botao('Distribuir atividades no prazo', distribuir, 'primario'), infoPrazo)),
     h('div', { class: 'caixa-topo' }, h('strong', {}, 'Atividades do cadastro'), h('small', {}, ' — clique para incluir no cronograma'),
       h('label', { class: 'marcar direita' }, todas, ' Mostrar de todas as categorias')),
