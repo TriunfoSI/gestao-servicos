@@ -5,7 +5,7 @@ import { abrirTarefa } from './tarefas.js';
 export const AREAS = [
   ['os', 'Ordens de serviço', 'nº, título, cliente, local, categoria, palavras-chave e escopo'],
   ['processos', 'Documentos|Processos', 'origem, número, assunto e situação'],
-  ['produtos', 'Produtos técnicos', 'título, número, tipo e descrição'],
+  ['produtos', 'Documentos Triunfo', 'título, número, tipo e descrição'],
   ['tarefas', 'Tarefas', 'tarefa, orientação técnica, observação e comentários'],
   ['andamento', 'Andamento', 'descrição e observação'],
   ['prazos', 'Prazos', 'descrição, referência, tipo e origem'],

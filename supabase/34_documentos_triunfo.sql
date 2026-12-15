@@ -1,9 +1,13 @@
 -- =====================================================================
--- 15/12/2026 — NÚMERO E NOME DO ARQUIVO PASSAM PARA "PRODUTOS TÉCNICOS"
--- A numeração automática (DD_NNAA_COD_ASSUNTO_RX) criada no script 31
--- sai de Documentos|Processos e passa para a aba Produtos técnicos da OS.
--- A sequência continua a mesma (os números já dados em Documentos|
--- Processos continuam valendo e não se repetem).
+-- 15/12/2026 — ABA "DOCUMENTOS TRIUNFO" COM NÚMERO E NOME DO ARQUIVO
+-- A aba Produtos técnicos da OS passa a se chamar Documentos Triunfo
+-- (tudo o que a Triunfo emite). A numeração automática
+-- (DD_NNAA_COD_ASSUNTO_RX) criada no script 31 sai de Documentos|
+-- Processos (que fica só para o que vem de fora: cliente, processos,
+-- documentos do órgão) e passa para Documentos Triunfo.
+-- Os documentos que já tinham sido numerados em Documentos|Processos são
+-- MOVIDOS para Documentos Triunfo, com o mesmo número e nome de arquivo.
+-- A sequência continua a mesma.
 --   - Cada tipo de produto técnico ganha uma sigla (ET, IT, PT, MC, NT...)
 --     e entram os tipos que faltavam: Correspondência Externa, Relatório
 --     de Vistoria, Relatório Técnico e Plano de Trabalho.
@@ -28,7 +32,22 @@ update tipo_produto_tecnico t set sigla = v.sigla
                ('RELATORIO-TECNICO','RT'), ('MATERIAL-CARTOGRAFICO','MC'), ('PLANO-DE-TRABALHO','PLT')) v(nome, sigla)
  where texto_arquivo(t.descricao) = v.nome and t.sigla is null;
 
--- 2. Reserva do próximo número (vale para as duas abas) --------------------
+-- 2. Campos do produto técnico ------------------------------------------
+alter table produto_final add column if not exists doc_tipo text;
+alter table produto_final add column if not exists doc_seq int;
+alter table produto_final add column if not exists doc_ano int;
+alter table produto_final add column if not exists doc_cod text;
+alter table produto_final add column if not exists doc_assunto text;
+alter table produto_final add column if not exists doc_revisao int;
+alter table produto_final add column if not exists doc_revisao_data date;
+alter table produto_final add column if not exists nome_arquivo text;
+alter table produto_final drop constraint if exists produto_final_doc_tipo_check;
+alter table produto_final add constraint produto_final_doc_tipo_check
+  check (doc_tipo in ('CE','IT','NT','ET','PT','RV','RT','MC','PLT'));
+create unique index if not exists produto_final_doc_numero_un
+  on produto_final (doc_tipo, doc_ano, doc_seq, doc_revisao) where doc_tipo is not null;
+
+-- 3. Reserva do próximo número (vale para as duas abas) --------------------
 create or replace function doc_maior_numero(p_tipo text, p_ano int) returns int
 language sql stable security definer set search_path = public as $$
   select greatest(
@@ -55,21 +74,6 @@ language sql stable security definer set search_path = public as $$
     doc_maior_numero(p_tipo, extract(year from current_date)::int))
 $$;
 grant execute on function doc_proximo_numero(text) to authenticated;
-
--- 3. Campos do produto técnico ------------------------------------------
-alter table produto_final add column if not exists doc_tipo text;
-alter table produto_final add column if not exists doc_seq int;
-alter table produto_final add column if not exists doc_ano int;
-alter table produto_final add column if not exists doc_cod text;
-alter table produto_final add column if not exists doc_assunto text;
-alter table produto_final add column if not exists doc_revisao int;
-alter table produto_final add column if not exists doc_revisao_data date;
-alter table produto_final add column if not exists nome_arquivo text;
-alter table produto_final drop constraint if exists produto_final_doc_tipo_check;
-alter table produto_final add constraint produto_final_doc_tipo_check
-  check (doc_tipo in ('CE','IT','NT','ET','PT','RV','RT','MC','PLT'));
-create unique index if not exists produto_final_doc_numero_un
-  on produto_final (doc_tipo, doc_ano, doc_seq, doc_revisao) where doc_tipo is not null;
 
 -- 4. Numera e monta o nome do produto técnico -----------------------------
 create or replace function produto_numerar() returns trigger
@@ -116,46 +120,29 @@ drop trigger if exists produto_numerar on produto_final;
 create trigger produto_numerar before insert or update on produto_final
   for each row execute function produto_numerar();
 
--- 5. Documentos|Processos passa a usar a mesma reserva de número ----------
-create or replace function processo_numerar() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare v_orig processo%rowtype;
-begin
-  if tg_op = 'UPDATE' and old.doc_seq is not null then
-    new.doc_tipo := old.doc_tipo; new.doc_seq := old.doc_seq; new.doc_ano := old.doc_ano;
-    new.doc_revisao := old.doc_revisao; new.doc_cod := coalesce(new.doc_cod, old.doc_cod);
-  end if;
-  if new.doc_tipo is null then
-    new.doc_seq := null; new.doc_ano := null; new.doc_revisao := null; new.nome_arquivo := null;
-    return new;
-  end if;
+-- 5. Move os já numerados de Documentos|Processos para Documentos Triunfo
+create unique index if not exists tipo_produto_tecnico_sigla_un on tipo_produto_tecnico (sigla) where sigla is not null;
 
-  if new.doc_seq is null then
-    new.doc_ano := extract(year from current_date)::int;
-    new.doc_seq := doc_reservar_numero(new.doc_tipo, new.doc_ano);
-    new.doc_revisao := 0;
-  elsif tg_op = 'INSERT' then
-    select * into v_orig from processo
-     where doc_tipo = new.doc_tipo and doc_ano = new.doc_ano and doc_seq = new.doc_seq
-     order by doc_revisao desc limit 1;
-    if not found then raise exception 'Documento % %/% não encontrado para a nova revisão.', new.doc_tipo, new.doc_seq, new.doc_ano; end if;
-    new.doc_revisao := v_orig.doc_revisao + 1;
-    new.doc_cod := coalesce(new.doc_cod, v_orig.doc_cod);
-  end if;
+alter table produto_final disable trigger produto_numerar;     -- copia como está, sem renumerar
+insert into produto_final (os_id, tipo_id, nome, data_elaboracao, responsavel_id, descricao, numero,
+                           doc_tipo, doc_seq, doc_ano, doc_cod, doc_assunto, doc_revisao, doc_revisao_data, nome_arquivo, enviado_em)
+select p.os_id, (select t.id from tipo_produto_tecnico t where t.sigla = p.doc_tipo),
+       coalesce(nullif(trim(p.objetivo), ''), p.nome_arquivo), coalesce(p.data_abertura, p.doc_revisao_data), o.responsavel_id,
+       nullif(concat_ws(E'\n', nullif(trim(p.situacao), ''), nullif(trim(p.observacao), '')), ''), p.referencia,
+       p.doc_tipo, p.doc_seq, p.doc_ano, p.doc_cod, p.doc_assunto, p.doc_revisao, p.doc_revisao_data, p.nome_arquivo, p.criado_em
+  from processo p join os o on o.id = p.os_id
+ where p.doc_tipo is not null
+   and not exists (select 1 from produto_final f where f.doc_tipo = p.doc_tipo and f.doc_ano = p.doc_ano
+                      and f.doc_seq = p.doc_seq and f.doc_revisao = p.doc_revisao);
+alter table produto_final enable trigger produto_numerar;
 
-  new.doc_revisao_data := coalesce(new.doc_revisao_data, current_date);
-  if new.doc_cod is null then
-    select c.codigo into new.doc_cod from os o join cliente c on c.id = o.cliente_id where o.id = new.os_id;
-  end if;
-  new.doc_cod := texto_arquivo(new.doc_cod);
-  new.doc_assunto := texto_arquivo(new.doc_assunto);
-  new.referencia := new.doc_tipo || ' ' || lpad(new.doc_seq::text, 2, '0') || '/' || lpad((new.doc_ano % 100)::text, 2, '0');
-  new.nome_arquivo := concat_ws('_', new.doc_tipo,
-    lpad(new.doc_seq::text, 2, '0') || lpad((new.doc_ano % 100)::text, 2, '0'),
-    new.doc_cod, new.doc_assunto, 'R' || new.doc_revisao);
-  return new;
-end $$;
-revoke all on function processo_numerar() from public;
+delete from processo p
+ where p.doc_tipo is not null
+   and exists (select 1 from produto_final f where f.doc_tipo = p.doc_tipo and f.doc_ano = p.doc_ano
+                  and f.doc_seq = p.doc_seq and f.doc_revisao = p.doc_revisao);
+
+-- Documentos|Processos não numera mais
+drop trigger if exists processo_numerar on processo;
 
 -- 6. Visão da aba (recriada para trazer os campos novos e a sigla) ---------
 drop view if exists v_produto_tecnico;
@@ -169,10 +156,9 @@ select p.*, t.descricao as tipo, t.sigla as tipo_sigla, e.nome as responsavel_no
   left join equipe e on e.id = p.responsavel_id;
 grant select on v_produto_tecnico to authenticated;
 
--- Conferência 1: documentos que já foram numerados em Documentos|Processos
--- (continuam lá, com o número e o nome do arquivo).
-select o.numero as os, p.referencia, p.nome_arquivo from processo p join os o on o.id = p.os_id
- where p.doc_tipo is not null order by p.doc_tipo, p.doc_seq, p.doc_revisao;
+-- Conferência 1: documentos numerados (inclui os que vieram de Documentos|Processos)
+select o.numero as os, f.numero, f.doc_revisao as rev, f.nome_arquivo from produto_final f join os o on o.id = f.os_id
+ where f.doc_tipo is not null order by f.doc_tipo, f.doc_seq, f.doc_revisao;
 
 -- Conferência 2: tipos de produto técnico e a sigla de cada um
 -- (os que ficarem sem sigla não recebem número automático).

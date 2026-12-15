@@ -10,30 +10,30 @@
   <script type="importmap">
   {
     "imports": {
-      "./config.js": "./config.js?v=202612151925",
-      "./js/app.js": "./js/app.js?v=202612151925",
-      "./js/base.js": "./js/base.js?v=202612151925",
-      "./js/dias-uteis.js": "./js/dias-uteis.js?v=202612151925",
-      "./js/escopo-word.js": "./js/escopo-word.js?v=202612151925",
-      "./js/impressao.js": "./js/impressao.js?v=202612151925",
-      "./js/paginas/busca.js": "./js/paginas/busca.js?v=202612151925",
-      "./js/paginas/cadastros.js": "./js/paginas/cadastros.js?v=202612151925",
-      "./js/paginas/clientes.js": "./js/paginas/clientes.js?v=202612151925",
-      "./js/paginas/cronograma.js": "./js/paginas/cronograma.js?v=202612151925",
-      "./js/paginas/financeiro.js": "./js/paginas/financeiro.js?v=202612151925",
-      "./js/paginas/fornecedores.js": "./js/paginas/fornecedores.js?v=202612151925",
-      "./js/paginas/medicoes.js": "./js/paginas/medicoes.js?v=202612151925",
-      "./js/paginas/os.js": "./js/paginas/os.js?v=202612151925",
-      "./js/paginas/painel.js": "./js/paginas/painel.js?v=202612151925",
-      "./js/paginas/prazos.js": "./js/paginas/prazos.js?v=202612151925",
-      "./js/paginas/propostas.js": "./js/paginas/propostas.js?v=202612151925",
-      "./js/paginas/tarefas.js": "./js/paginas/tarefas.js?v=202612151925",
-      "./js/palavras-chave.js": "./js/palavras-chave.js?v=202612151925",
-      "./js/proposta-word.js": "./js/proposta-word.js?v=202612151925"
+      "./config.js": "./config.js?v=202612152013",
+      "./js/app.js": "./js/app.js?v=202612152013",
+      "./js/base.js": "./js/base.js?v=202612152013",
+      "./js/dias-uteis.js": "./js/dias-uteis.js?v=202612152013",
+      "./js/escopo-word.js": "./js/escopo-word.js?v=202612152013",
+      "./js/impressao.js": "./js/impressao.js?v=202612152013",
+      "./js/paginas/busca.js": "./js/paginas/busca.js?v=202612152013",
+      "./js/paginas/cadastros.js": "./js/paginas/cadastros.js?v=202612152013",
+      "./js/paginas/clientes.js": "./js/paginas/clientes.js?v=202612152013",
+      "./js/paginas/cronograma.js": "./js/paginas/cronograma.js?v=202612152013",
+      "./js/paginas/financeiro.js": "./js/paginas/financeiro.js?v=202612152013",
+      "./js/paginas/fornecedores.js": "./js/paginas/fornecedores.js?v=202612152013",
+      "./js/paginas/medicoes.js": "./js/paginas/medicoes.js?v=202612152013",
+      "./js/paginas/os.js": "./js/paginas/os.js?v=202612152013",
+      "./js/paginas/painel.js": "./js/paginas/painel.js?v=202612152013",
+      "./js/paginas/prazos.js": "./js/paginas/prazos.js?v=202612152013",
+      "./js/paginas/propostas.js": "./js/paginas/propostas.js?v=202612152013",
+      "./js/paginas/tarefas.js": "./js/paginas/tarefas.js?v=202612152013",
+      "./js/palavras-chave.js": "./js/palavras-chave.js?v=202612152013",
+      "./js/proposta-word.js": "./js/proposta-word.js?v=202612152013"
     }
   }
   </script>
-  <link rel="stylesheet" href="css/estilo.css?v=202612151925">
+  <link rel="stylesheet" href="css/estilo.css?v=202612152013">
   <style>
     .rel { max-width: 960px; margin: 0 auto; padding: 1.25rem; }
     .rel-topo { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; border-bottom: 3px solid var(--marca); padding-bottom: .75rem; margin-bottom: 1rem; }
@@ -119,7 +119,7 @@
         secao('Financeiro',
           r.financeiro.length ? h('p', {}, `Total: ${reais(totais.t)} · Pago: ${reais(totais.p)} · A pagar: ${reais(totais.t - totais.p)}`) : null,
           tabela([['Parcela', (p) => p.parcela || ''], ['Referência', (p) => p.referencia || '', 'texto'], ['Valor', (p) => reais(p.valor), 'num'], ['Previsão', (p) => data(p.prevista)], ['Pagamento', (p) => data(p.paga)], ['Situação', (p) => etq(p.situacao)]], r.financeiro, 'Nenhuma parcela cadastrada.')),
-        r.produtos.length ? secao('Produtos técnicos', tabela([['Tipo', (p) => p.tipo || ''], ['Número', (p) => p.numero || ''], ['Título', (p) => p.nome, 'texto'], ['Data', (p) => data(p.data || p.enviado_em)]], r.produtos, '')) : null,
+        r.produtos.length ? secao('Documentos Triunfo', tabela([['Tipo', (p) => p.tipo || ''], ['Número', (p) => p.numero || ''], ['Título', (p) => p.nome, 'texto'], ['Data', (p) => data(p.data || p.enviado_em)]], r.produtos, '')) : null,
         h('p', { class: 'rodape' }, `Triunfo Engenharia Ambiental · OS ${o.numero || ''} · relatório gerado em ${new Date().toLocaleString('pt-BR')}. Em caso de dúvidas, fale com o responsável técnico.`)].filter(Boolean));
     }
     iniciar();
