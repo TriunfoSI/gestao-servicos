@@ -288,9 +288,9 @@ ${tabelaDoc([
 export async function abaFinanceiro(el, ctx) {
   const { os } = ctx;
   const recarregar = () => abaFinanceiro(el, ctx);
-  const medicoes = await secaoMedicoes(os, eFinanceiro() || ctx.podeEditar, recarregar);
-  // técnico: só as medições (parcelas, ajustes e custos são do financeiro/coordenação)
-  if (!eFinanceiro()) { limpar(el, medicoes); return; }
+  // técnico e estagiário não acessam o financeiro da OS (nem as medições)
+  if (!eFinanceiro()) { limpar(el, h('p', { class: 'vazio' }, 'O financeiro da OS é visível só para a coordenação/diretoria e o financeiro.')); return; }
+  const medicoes = await secaoMedicoes(os, true, recarregar);
   const [resumo, parcelas, ajustes, custos] = await Promise.all([
     q(sb.from('v_os_financeiro').select('*').eq('os_id', os.id).maybeSingle()),
     q(sb.from('v_parcela').select('*').eq('os_id', os.id).order('numero', { nullsFirst: false }).order('id')),

@@ -10,7 +10,11 @@ export const st = { eu: null, listas: {} };
 export const perfil = () => st.eu?.perfil;
 export const eGestor = () => perfil() === 'coordenacao';
 export const eFinanceiro = () => ['financeiro', 'coordenacao'].includes(perfil());
-export const NOME_PERFIL = { tecnico: 'Técnico', financeiro: 'Financeiro', coordenacao: 'Coordenação/Diretoria' };
+// Pode editar tudo de um item (prazo, atividade, tarefa) da OS: coordenação, qualquer técnico,
+// o responsável pela OS, ou o estagiário com acesso de edição à OS aberta (st.osEditavel, da tela da OS)
+export const podeEditarItemOS = (osId, osResponsavelId) => perfil() === 'coordenacao' || perfil() === 'tecnico'
+  || (osResponsavelId != null && osResponsavelId === st.eu?.id) || (osId != null && st.osEditavel?.id === osId && st.osEditavel.pode);
+export const NOME_PERFIL = { tecnico: 'Técnico', estagiario: 'Estagiário', financeiro: 'Financeiro', coordenacao: 'Coordenação/Diretoria' };
 
 // ------------------------------------------------------------------ DOM
 export function h(tag, attrs, ...filhos) {

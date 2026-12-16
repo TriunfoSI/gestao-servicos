@@ -1,5 +1,5 @@
 import { sb, st, h, limpar, q, tabela, etiqueta, fmtData, editarRegistro, opcoesEquipe, opcoesLista,
-  somarDiasUteis, eGestor, perfil, botao, hoje, chaveOS } from '../base.js';
+  somarDiasUteis, eGestor, perfil, botao, hoje, chaveOS, podeEditarItemOS } from '../base.js';
 
 // Prazos são datas únicas (prazo de órgão, comunique-se, entrega de produto, vencimento de contrato...).
 // A situação é automática:
@@ -46,11 +46,11 @@ export function colunasPrazo({ comOS = true } = {}) {
 }
 
 // Quem pode abrir o prazo: coordenação, responsável pela OS ou o responsável pelo prazo
-export const podeAbrirPrazo = (p) => eGestor() || p.os_responsavel_id === st.eu.id || p.responsavel_id === st.eu.id;
+export const podeAbrirPrazo = (p) => podeEditarItemOS(p.os_id, p.os_responsavel_id) || p.responsavel_id === st.eu.id;
 
 export function editarPrazo(registro, osId, depois) {
   // o responsável pelo prazo que não cuida da OS só marca o atendimento
-  const so = !!registro && !eGestor() && registro.os_responsavel_id !== st.eu.id;
+  const so = !!registro && !podeEditarItemOS(registro.os_id, registro.os_responsavel_id);
   const campos = [
     { k: 'descricao', rotulo: 'Descrição do prazo', obrig: true, largura: 2, desativado: so },
     { k: 'tipo', rotulo: 'Tipo', sugestoes: TIPOS, ajuda: 'Escolha da lista ou escreva outro. Pagamento, Nota fiscal e Vencimento de contrato aparecem no Início do Financeiro.', desativado: so },

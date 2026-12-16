@@ -84,7 +84,7 @@ async function contatosDoCliente(clienteId) {
   return q(sb.from('contato').select('id,nome').eq('cliente_id', clienteId).order('nome'));
 }
 
-function camposDados(contatos, { tecnico = false } = {}) {
+function camposDados(contatos, { tecnico = false, estagiario = false } = {}) {
   return [
     { k: 'numero', rotulo: 'Nº da OS' },
     { k: 'proposta', rotulo: 'Nº da proposta' },
@@ -95,6 +95,8 @@ function camposDados(contatos, { tecnico = false } = {}) {
     { k: 'cliente_id', rotulo: 'Cliente', tipo: 'opcoes', opcoes: opcoesCliente, obrig: true, largura: 2, desativado: tecnico },
     { k: 'contato_id', rotulo: 'Contato (representante)', tipo: 'opcoes', opcoes: contatos.map((c) => [c.id, c.nome]) },
     { k: 'responsavel_id', rotulo: 'Responsável técnico', tipo: 'opcoes', opcoes: opcoesEquipe, desativado: tecnico },
+    { k: 'suporte_id', rotulo: 'Suporte técnico', tipo: 'opcoes', opcoes: opcoesEquipe, desativado: estagiario,
+      ajuda: 'O estagiário só acessa as OS em que é o suporte técnico (ou em que a coordenação o liberou).' },
     { k: 'data_aceite', rotulo: 'Data do aceite', tipo: 'data' },
     { k: 'tipo_aceite', rotulo: 'Tipo de aceite', sugestoes: ['Contrato assinado', 'Pagamento aceite', 'Acordo diretoria'] },
     { k: 'data_termino', rotulo: 'Data de término', tipo: 'data' },
@@ -192,7 +194,7 @@ async function novaOS(valores = {}, propostaId = null) {
 // ================================================================== detalhe da OS
 const ABAS = [
   ['dados', 'Dados'], ['escopo', 'Escopo'], ['cronograma', 'Cronograma'], ['prazos', 'Prazos'], ['andamento', 'Andamento'], ['tarefas', 'Tarefas'],
-  ['financeiro', 'Financeiro'], ['processos', 'Documentos|Processos'], ['produtos', 'Documentos Triunfo'],
+  ['financeiro', 'Financeiro', eFinanceiro], ['processos', 'Documentos|Processos'], ['produtos', 'Documentos Triunfo'],
   ['link', 'Link do cliente'], ['historico', 'Histórico'],
 ];
 
@@ -201,7 +203,10 @@ export async function paginaOS(el, id, aba = 'dados') {
   const os = await q(sb.from('v_os').select('*').eq('id', id).maybeSingle());
   if (!os) { limpar(el, h('div', { class: 'alerta erro' }, 'OS não encontrada ou sem permissão de acesso.')); return; }
   os.cliente_codigo = (await q(sb.from('cliente').select('codigo').eq('id', os.cliente_id).maybeSingle()))?.codigo || null;
-  const podeEditar = eGestor() || os.responsavel_id === st.eu.id;
+  // coordenação, qualquer técnico, o responsável, e o estagiário que é suporte ou foi liberado (regra do banco)
+  const podeEditar = eGestor() || os.responsavel_id === st.eu.id || perfil() === 'tecnico'
+    || (perfil() === 'estagiario' && !!(await sb.rpc('pode_editar_os', { p_os: id })).data);
+  st.osEditavel = { id, pode: podeEditar };
   // serviço terminado (técnico e comercial) com ART não baixada = pendência
   const artsPendentes = os.sit_contrato === 'Encerrado'
     ? await q(sb.from('processo').select('referencia').eq('os_id', id).eq('natureza', 'ART').eq('art_baixada', false)) : [];
@@ -218,7 +223,7 @@ export async function paginaOS(el, id, aba = 'dados') {
         h('div', {}, h('small', {}, 'Técnica'), etiqueta(os.sit_tecnica)),
         h('div', {}, h('small', {}, 'Comercial'), etiqueta(os.sit_comercial)),
         h('div', {}, h('small', {}, 'Contrato'), etiqueta(os.sit_contrato, 'forte')),
-        (podeEditar || eFinanceiro()) ? botao('Alterar situação', () => alterarSituacao(os, ctx.recarregar), 'pequeno') : null)),
+        (podeEditar || eFinanceiro()) ? botao('Alterar situação', () => alterarSituacao(os, ctx.recarregar, podeEditar), 'pequeno') : null)),
     artsPendentes.length ? h('div', { class: 'alerta erro' }, h('strong', {}, 'Pendência: '),
       `serviço terminado, mas ${artsPendentes.length > 1 ? 'há ARTs ainda não baixadas' : 'a ART ainda não foi baixada'}`,
       artsPendentes.some((a) => a.referencia) ? ` (${artsPendentes.map((a) => a.referencia).filter(Boolean).join(', ')})` : '', '. ',
@@ -233,8 +238,8 @@ export async function paginaOS(el, id, aba = 'dados') {
   await (funcoes[aba] || abaDados)(corpo, ctx);
 }
 
-function alterarSituacao(os, depois) {
-  const tec = eGestor() || (perfil() === 'tecnico' && os.responsavel_id === st.eu.id);
+function alterarSituacao(os, depois, podeEditar) {
+  const tec = eGestor() || (['tecnico', 'estagiario'].includes(perfil()) && podeEditar);
   const com = eFinanceiro();
   let fechar;
   const form = formulario([
@@ -263,13 +268,13 @@ async function abaDados(el, { os, podeEditar, recarregar }) {
     podeEditar ? botao('Editar dados', async () => {
       const contatos = await contatosDoCliente(os.cliente_id);
       const form = editarRegistro({ titulo: 'dados da OS', tabela: 'os', registro: os, podeExcluir: eGestor(),
-        campos: camposDados(contatos, { tecnico: !eGestor() }), depois: recarregar });
+        campos: camposDados(contatos, { tecnico: !eGestor(), estagiario: perfil() === 'estagiario' }), depois: recarregar });
       ligarClienteContato(form);
     }) : null,
     h('dl', { class: 'detalhes' },
       item('Nº da OS', os.numero), item('Proposta', os.proposta), item('Cliente', os.cliente_nome),
       item('Categoria', os.categoria), item('Subcategoria', os.subcategoria),
-      item('Contato', os.contato_nome), item('Responsável técnico', os.responsavel_nome),
+      item('Contato', os.contato_nome), item('Responsável técnico', os.responsavel_nome), item('Suporte técnico', os.suporte_nome),
       item('Data do aceite', fmtData(os.data_aceite)), item('Tipo de aceite', os.tipo_aceite),
       item('Término', fmtData(os.data_termino)), item('Prazo contratual', os.prazo_contratual),
       item('Local', os.local), item('Endereço do local', os.local_endereco),
@@ -281,7 +286,40 @@ async function abaDados(el, { os, podeEditar, recarregar }) {
       eFinanceiro() ? [h('dt', {}, 'Contrato (Dropbox)'), h('dd', {},
         contrato ? abrirLink(contrato, 'Abrir contrato') : h('span', { class: 'txt-cinza' }, 'não informado'), ' ',
         h('button', { class: 'btn-link', onclick: () => editarContrato(os, contrato, recarregar) }, contrato ? 'alterar' : 'incluir link'),
-        h('small', { class: 'bloco txt-cinza' }, 'Visível só para coordenação/diretoria e financeiro.'))] : null)));
+        h('small', { class: 'bloco txt-cinza' }, 'Visível só para coordenação/diretoria e financeiro.'))] : null)),
+    eGestor() ? await secaoAcesso(os, recarregar) : null);
+}
+
+// Acesso à OS (só coordenação): quem já acessa pelo perfil e as pessoas liberadas.
+// Técnico, financeiro e coordenação já acessam todas as OS; a liberação serve para o estagiário.
+async function secaoAcesso(os, recarregar) {
+  const liberados = await q(sb.from('os_acesso').select('equipe_id,criado_em').eq('os_id', os.id).order('criado_em'));
+  const equipe = (st.listas.equipe || []).filter((e) => e.ativo !== false);
+  const ids = new Set(liberados.map((l) => l.equipe_id));
+  const candidatos = equipe.filter((e) => e.perfil === 'estagiario' && e.id !== os.suporte_id && !ids.has(e.id));
+  const escolha = h('select', {}, h('option', { value: '' }, 'Escolha o estagiário'), candidatos.map((e) => h('option', { value: e.id }, e.nome)));
+  const linhas = [
+    os.responsavel_id ? { nome: os.responsavel_nome, motivo: 'Responsável técnico' } : null,
+    os.suporte_id ? { nome: os.suporte_nome, motivo: 'Suporte técnico' } : null,
+    ...liberados.map((l) => ({ nome: nomeEquipe(l.equipe_id), motivo: `Liberado em ${fmtData(l.criado_em)}`, id: l.equipe_id })),
+  ].filter(Boolean);
+  return secao('Acesso à OS',
+    h('p', { class: 'ajuda' }, 'Técnicos, financeiro e coordenação/diretoria já acessam todas as OS (técnico e estagiário nunca veem o financeiro nem o contrato). ',
+      'O estagiário acessa só as OS em que é o suporte técnico ou em que for liberado aqui, e pode editar a parte técnica delas.'),
+    tabela([
+      { rotulo: 'Pessoa', k: 'nome' },
+      { rotulo: 'Por quê', k: 'motivo' },
+      { rotulo: '', f: (l) => l.id ? h('button', { class: 'btn pequeno perigo', onclick: async () => {
+        if (!await confirmar(`Tirar o acesso de ${l.nome} a esta OS?`)) return;
+        await q(sb.from('os_acesso').delete().eq('os_id', os.id).eq('equipe_id', l.id));
+        aviso('Acesso retirado.'); recarregar();
+      } }, 'tirar acesso') : '' },
+    ], linhas, { vazio: 'Ninguém liberado.' }),
+    candidatos.length ? h('div', { class: 'acoes esquerda' }, escolha, botao('Liberar acesso', async () => {
+      if (!escolha.value) { aviso('Escolha o estagiário.', 'erro'); return; }
+      await q(sb.from('os_acesso').insert({ os_id: os.id, equipe_id: Number(escolha.value) }));
+      aviso('Acesso liberado.'); recarregar();
+    }, 'primario')) : h('p', { class: 'ajuda' }, 'Nenhum outro estagiário ativo para liberar.'));
 }
 
 // ------------------------------------------------------------------ Escopo
@@ -810,7 +848,7 @@ async function abaProdutos(el, ctx) {
 async function abaLink(el, ctx) {
   const { os, podeEditar } = ctx;
   const recarregar = () => abaLink(el, ctx);
-  if (!podeEditar) { limpar(el, h('p', { class: 'vazio' }, 'Só a coordenação e o técnico responsável gerenciam o link do cliente.')); return; }
+  if (!(eGestor() || os.responsavel_id === st.eu.id)) { limpar(el, h('p', { class: 'vazio' }, 'Só a coordenação e o técnico responsável gerenciam o link do cliente.')); return; }
   const linhas = await q(sb.from('link_cliente').select('*').eq('os_id', os.id).order('criado_em', { ascending: false }));
   const base = new URL('cliente.html', location.href.split('#')[0]).href;
   const url = (l) => `${base}?t=${l.token}`;

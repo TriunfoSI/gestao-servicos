@@ -1,5 +1,5 @@
 import { sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, editarRegistro, opcoesEquipe, opcoesLista,
-  eGestor, perfil, botao, abrirJanela, chaveOS } from '../base.js';
+  eGestor, perfil, botao, abrirJanela, chaveOS, podeEditarItemOS } from '../base.js';
 import { proximoUtil, anteriorUtil, somarUteis, terminoPorDuracao, contarUteis, dataFinalPrazo, distribuirNoPrazo, nomeFeriado } from '../dias-uteis.js';
 
 // Cronograma: atividades com período para cumprir o escopo técnico da OS.
@@ -27,7 +27,7 @@ export function colunasCronograma({ comOS = true, comCliente = comOS } = {}) {
 
 export function editarAtividade(registro, osId, depois, tecnicoOS = null) {
   // técnico da atividade (sem ser responsável pela OS) só muda situação e observação
-  const so = !!registro && !eGestor() && registro.os_responsavel_id !== st.eu.id;
+  const so = !!registro && !podeEditarItemOS(registro.os_id, registro.os_responsavel_id);
   const campos = [
     { k: 'descricao', rotulo: 'Atividade', obrig: true, largura: 2, desativado: so,
       sugestoes: [...new Set(opcoesLista('atividade_padrao').map(([, t]) => t))], ajuda: so ? null : 'Comece a digitar para escolher uma atividade do cadastro, ou escreva uma nova.' },
@@ -257,7 +257,7 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
   fechar = abrirJanela(`Cronograma da OS ${os.numero || '#' + os.id}`, conteudo, { largo: true, extraLargo: true });
 }
 
-const podeAbrir = (a) => eGestor() || a.os_responsavel_id === st.eu.id || a.responsavel_id === st.eu.id;
+const podeAbrir = (a) => podeEditarItemOS(a.os_id, a.os_responsavel_id) || a.responsavel_id === st.eu.id;
 
 export async function paginaCronograma(el) {
   const tecnico = perfil() === 'tecnico';
