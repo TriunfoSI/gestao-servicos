@@ -155,23 +155,34 @@ export function editarCronogramaEmTabela(os, existentes, depois) {
     const f = finalPrazo();
     if (!f) return aviso(porData() ? 'Informe a data inicial e a data final (depois da inicial).' : 'Informe a data inicial e o prazo em dias.', 'erro');
     if (f < proximoUtil(iniPrazo.value)) return aviso('Não há dia útil entre a data inicial e a data final.', 'erro');
-    // preliminares ainda não iniciadas (montadas automaticamente) saem e são refeitas no prazo
-    linhas = linhas.filter((l) => {
-      const auto = l.preliminar && l.situacao === 'Não iniciada' && l.atividade_id;
-      if (auto && l.id) removidas.push(l.id);
-      return !auto;
+    // Tabela vazia: entram as atividades do modelo da categoria, distribuídas no prazo.
+    // Com atividades na tabela: só as que estão nela (menos as concluídas) ganham datas novas,
+    // na ordem da tabela; nada é incluído de novo (o que foi tirado continua fora).
+    if (!linhas.length) {
+      const modelo = atividadesDaOS(os);
+      if (!modelo.length) return aviso('Nenhuma atividade no cronograma nem no cadastro desta categoria.', 'erro');
+      const { linhas: novas, estourou } = distribuirNoPrazo(modelo, iniPrazo.value, f);
+      novas.forEach((n) => linhas.push({ descricao: n.atividade.descricao, data_inicio: n.data_inicio, data_termino: n.data_termino, duracao: n.duracao,
+        responsavel_parte: n.atividade.responsavel || 'Triunfo', situacao: 'Não iniciada', atividade_id: n.atividade.id }));
+      desenhar();
+      return avisoDistribuicao(modelo.length, estourou, f);
+    }
+    const alvo = linhas.filter((l) => l.situacao !== 'Concluída');
+    if (!alvo.length) return aviso('Todas as atividades da tabela estão concluídas: não há o que distribuir.', 'erro');
+    const cadastro = new Map((st.listas.atividade_padrao || []).map((a) => [a.id, a]));
+    // peso de cada linha = duração do cadastro (ou a da tabela, se a atividade não veio do cadastro)
+    const itens = alvo.map((l) => {
+      const p = cadastro.get(l.atividade_id);
+      return { linha: l, ordem: p?.ordem ?? 0, junto_anterior: !!p?.junto_anterior, duracao_dias: p?.duracao_dias || l.duracao || 1 };
     });
-    const usadas = new Set(linhas.map((l) => l.atividade_id).filter(Boolean));
-    const nomes = new Set(linhas.map((l) => (l.descricao || '').toLowerCase()));
-    const faltam = atividadesDaOS(os).filter((a) => !usadas.has(a.id) && !nomes.has(a.descricao.toLowerCase()));
-    if (!faltam.length) { desenhar(); return aviso('Todas as atividades do modelo já estão no cronograma.'); }
-    const { linhas: novas, estourou } = distribuirNoPrazo(faltam, iniPrazo.value, f);
-    novas.forEach((n) => linhas.push({ descricao: n.atividade.descricao, data_inicio: n.data_inicio, data_termino: n.data_termino, duracao: n.duracao,
-      responsavel_parte: n.atividade.responsavel || 'Triunfo', situacao: 'Não iniciada', atividade_id: n.atividade.id }));
+    const { linhas: novas, estourou } = distribuirNoPrazo(itens, iniPrazo.value, f);
+    novas.forEach((n) => Object.assign(n.atividade.linha, { data_inicio: n.data_inicio, data_termino: n.data_termino, duracao: n.duracao }));
     desenhar();
-    aviso(estourou ? `O prazo é curto para ${faltam.length} atividades: cada uma ficou com 1 dia e o cronograma passou da data final. Ajuste as durações.`
-      : `${faltam.length} atividade(s) distribuída(s) até ${fmtData(f)}. Ajuste início e duração se precisar e salve.`, estourou ? 'erro' : 'ok');
+    avisoDistribuicao(alvo.length, estourou, f);
   }
+  const avisoDistribuicao = (qtd, estourou, f) => aviso(estourou
+    ? `O prazo é curto para ${qtd} atividades: cada uma ficou com 1 dia e o cronograma passou da data final. Ajuste as durações.`
+    : `${qtd} atividade(s) distribuída(s) até ${fmtData(f)}. Ajuste início e duração se precisar e salve.`, estourou ? 'erro' : 'ok');
 
   // início e duração definem o término (sempre em dia útil); as outras linhas não mudam
   const recalcular = (l) => { if (l.data_inicio) l.data_termino = terminoPorDuracao(l.data_inicio, l.duracao || 1); };
