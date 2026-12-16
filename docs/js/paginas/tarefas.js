@@ -1,5 +1,5 @@
 import { sb, st, h, limpar, q, aviso, tabela, etiqueta, fmtData, fmtDataHora, editarRegistro, abrirJanela, formulario,
-  opcoesEquipe, eGestor, perfil, botao, chaveOS } from '../base.js';
+  opcoesEquipe, eGestor, perfil, botao, chaveOS, podeEditarItemOS } from '../base.js';
 
 export const SIT_TAREFA = ['A fazer', 'Em andamento', 'Apoio técnico', 'Respondida', 'Aguardando terceiros', 'Subtarefas', 'Subtarefas concluídas', 'Concluída', 'Cancelada'];
 // "Subtarefas" e "Subtarefas concluídas" são automáticas (o banco coloca conforme as subtarefas),
@@ -159,7 +159,7 @@ export async function abrirTarefa(id, depois) {
   // quem pode criar tarefa vinculada: coordenação ou o responsável pela OS (mesma regra da "Nova tarefa")
   // e quem pediu um apoio técnico (para os desdobramentos da decisão)
   const souSolicitante = t.solicitante_id != null && t.solicitante_id === st.eu.id;
-  const podeVincular = !['Concluída', 'Cancelada'].includes(t.situacao) && (eGestor() || (t.os_id && t.os_responsavel_id === st.eu.id) || souSolicitante);
+  const podeVincular = !['Concluída', 'Cancelada'].includes(t.situacao) && (eGestor() || (t.os_id && podeEditarItemOS(t.os_id, t.os_responsavel_id)) || souSolicitante);
   const podeResponder = t.situacao === 'Apoio técnico' && (eGestor() || t.responsavel_id === st.eu.id);
   const reabrir = () => { fechar(); abrirTarefa(id, depois); };
   const quem = (uid) => st.listas.equipe.find((e) => e.user_id === uid)?.nome || '';
