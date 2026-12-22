@@ -60,7 +60,7 @@ const CORES = {
   'Vencido': 'vermelho', 'Atrasada': 'vermelho', 'Próximos 7 dias': 'laranja', 'Próximos 30 dias': 'amarelo',
   'Mais adiante': 'cinza', 'Sem data': 'cinza', 'A vencer': 'amarelo', 'Interna': 'cinza', 'Geral': 'azul',
   'Previsto': 'amarelo', 'Não iniciada': 'cinza', 'Alta': 'vermelho', 'Média': 'amarelo', 'Baixa': 'cinza',
-  'Atendido': 'verde', 'Atendido fora do prazo': 'laranja', 'Apoio técnico': 'roxo', 'Respondida': 'roxo', 'Retorno recebido': 'laranja', 'Respondida fora do prazo': 'laranja', 'Subtarefas': 'azul', 'Subtarefas concluídas': 'amarelo', 'Processo': 'azul', 'Documento': 'roxo', 'ART': 'verde', 'Docs. Contratuais': 'laranja',
+  'Atendido': 'verde', 'Atendido fora do prazo': 'laranja', 'Apoio técnico': 'roxo', 'Respondida': 'roxo', 'Retorno recebido': 'laranja', 'Retorno enviado': 'cinza', 'Respondida fora do prazo': 'laranja', 'Subtarefas': 'azul', 'Subtarefas concluídas': 'amarelo', 'Processo': 'azul', 'Documento': 'roxo', 'ART': 'verde', 'Docs. Contratuais': 'laranja',
   'Pendente': 'amarelo', 'Ativa': 'verde', 'Emitida': 'verde', 'Baixada': 'cinza',
   'Nova': 'laranja', 'Em análise': 'azul', 'Proposta enviada': 'verde', 'Arquivada': 'cinza',
   'Solicitada': 'laranja', 'Em elaboração': 'azul', 'Valoração': 'roxo', 'Em revisão': 'amarelo', 'Enviada': 'azul', 'Aprovada': 'verde', 'Não aprovada': 'cinza', 'Solicitação de revisão': 'amarelo',
@@ -123,7 +123,7 @@ export const opcoesCliente = () => opcoesLista('cliente', (c) => c.nome_reduzido
 export const nomeEquipe = (id) => st.listas.equipe?.find((e) => e.id === id)?.nome || '';
 
 // ------------------------------------------------------------------ janela (modal)
-export function abrirJanela(titulo, conteudo, { largo = false, extraLargo = false } = {}) {
+export function abrirJanela(titulo, conteudo, { largo = false, extraLargo = false, semFoco = false } = {}) {
   // A janela só fecha pelo X (ou pelos botões dela): clicar fora ou apertar Esc não fecha,
   // para não perder o que foi digitado por um clique acidental.
   const fundo = h('div', { class: 'fundo-janela' });
@@ -133,7 +133,8 @@ export function abrirJanela(titulo, conteudo, { largo = false, extraLargo = fals
   fundo.append(janela);
   function fechar() { fundo.remove(); }
   document.body.append(fundo);
-  setTimeout(() => janela.querySelector('input,select,textarea')?.focus(), 30);
+  // semFoco: abre no topo, sem pular para o campo de escrever
+  setTimeout(() => janela.querySelector(semFoco ? '.btn-icone' : 'input,select,textarea')?.focus(), 30);
   return fechar;
 }
 

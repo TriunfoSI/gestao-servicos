@@ -128,8 +128,10 @@ export async function paginaPainel(el) {
   // todos os perfis (inclusive Coordenação/Diretoria) veem no Início só as tarefas de que são responsáveis;
   // a lista completa continua na página Tarefas
   tarefasQ = tarefasQ.eq('responsavel_id', meuId);
-  // pedidos de apoio técnico que eu fiz e já foram respondidos ("Retorno recebido")
-  const retornosQ = sb.from('v_tarefa').select('*').eq('solicitante_id', meuId).eq('situacao', 'Respondida').order('respondido_em');
+  // pedidos de apoio técnico que estão comigo depois de uma mensagem da outra pessoa ("Retorno recebido"):
+  // os que eu pedi e tiveram retorno, e os que eu respondo e a pessoa que pediu escreveu de volta
+  const retornosQ = sb.from('v_tarefa').select('*').not('solicitante_id', 'is', null).not('respondido_em', 'is', null)
+    .or(`and(solicitante_id.eq.${meuId},situacao.eq.Respondida),and(responsavel_id.eq.${meuId},situacao.eq."Apoio técnico")`).order('ultima_atualizacao');
 
   const canceladasQ = sb.from('os').select('id').eq('sit_contrato', 'Cancelado');
   // pedidos de proposta novos (formulário público): aviso para a coordenação
@@ -219,10 +221,10 @@ export async function paginaPainel(el) {
   // aviso de retorno do apoio técnico
   const avisoRetorno = retornos.length ? h('div', { class: 'alerta roxo retorno-aviso' },
     h('strong', {}, retornos.length === 1 ? 'Retorno recebido:' : `${retornos.length} retornos recebidos:`),
-    retornos.length === 1 ? 'seu pedido de apoio técnico foi respondido.' : 'seus pedidos de apoio técnico foram respondidos.',
+    retornos.length === 1 ? 'há um apoio técnico aguardando você.' : 'há apoios técnicos aguardando você.',
     h('ul', {}, retornos.map((t) => h('li', {}, h('a', { href: '#/', onclick: (e) => { e.preventDefault(); abrirTarefa(t.id, () => paginaPainel(el)); } },
-      (t.descricao || '').replace(/\s+/g, ' ').slice(0, 90)), t.respondido_por_nome ? ` · respondido por ${t.respondido_por_nome}` : ''))),
-    h('small', {}, 'Abra para ler a resposta e concluir o pedido.')) : null;
+      (t.descricao || '').replace(/\s+/g, ' ').slice(0, 90)), ` · retorno de ${(t.solicitante_id === meuId ? t.responsavel_nome : t.solicitante_nome) || '—'}`))),
+    h('small', {}, 'Abra para ler e responder na conversa. Quem pediu finaliza quando estiver resolvido.')) : null;
 
   // aviso de pedidos de proposta novos
   const avisoPropostas = novasPropostas.length ? h('div', { class: 'alerta laranja proposta-aviso' },
