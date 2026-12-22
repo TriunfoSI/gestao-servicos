@@ -6,7 +6,7 @@ import {
 } from '../base.js';
 import { editarPrazo, colunasPrazo, ordenarPrazos, podeAbrirPrazo } from './prazos.js';
 import { editarAtividade, colunasCronograma, editarCronogramaEmTabela, atividadesDaOS, ordenarCronogramaOS } from './cronograma.js';
-import { editarTarefa, abrirTarefa, etiquetaTarefa, textoTarefa, pedirApoio, arvoreTarefas } from './tarefas.js';
+import { editarTarefa, abrirTarefa, etiquetaTarefa, textoTarefa, nomeVez, pedirApoio, arvoreTarefas } from './tarefas.js';
 import { abaFinanceiro } from './financeiro.js';
 import { dadosOsDaProposta } from './propostas.js';
 import { escopoDoDocx, chaveServico } from '../escopo-word.js';
@@ -567,7 +567,8 @@ async function abaTarefas(el, ctx) {
     podeEditar ? botao('Nova tarefa', () => editarTarefa(null, recarregar, os.id), 'primario') : null,
     tabela([
       { rotulo: 'Tarefa', f: textoTarefa, k: 'descricao', classe: 'texto' },
-      { rotulo: 'Responsável', k: 'responsavel_nome' },
+      { rotulo: 'Responsável', k: 'responsavel_nome', f: (t) => (t.solicitante_id && !['Concluída', 'Cancelada'].includes(t.situacao)
+        ? h('div', {}, t.responsavel_nome, h('small', { class: 'vinculo' }, 'Está com: ', nomeVez(t))) : t.responsavel_nome) },
       { rotulo: 'Prioridade', f: (t) => etiqueta(t.prioridade), ord: (t) => t.prioridade_ordem },
       { rotulo: 'Data de criação', f: (t) => fmtData(t.data_reuniao), ord: (t) => t.data_reuniao },
       { rotulo: 'Prazo', f: (t) => fmtData(t.prazo), ord: (t) => t.prazo },
